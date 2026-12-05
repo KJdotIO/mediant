@@ -21,8 +21,10 @@ Pick a key at the top of the page and chords are spelled for that key with Roman
 - **Chord history tape** showing your recent progression at the bottom of the circle.
 - Interval or note-name labels above every key you press, plus sustain pedal support and **Hold last chord**.
 - **Focus mode** (`Shift+F`) for a distraction-free stage with just the circle, chord readout and 88-key keyboard.
+- **Chord lookup** (`/`): search any chord by symbol or plain English (`Fm11`, `Bø7`, `D diminished`, `B flat minor 7`), step through inversions, Drop 2 and rootless voicings, and see diatonic, borrowed and secondary chords whenever a key is set.
+- **Practice:** a distraction-free drill stage for chords and progressions across any combination of the 12 keys, with four voicing guides (**Close**, **Bass + chord**, **Spread**, **Shell**), an optional timer, auto-fading controls while you play, and local adaptive scheduling that brings back chords you slip or hesitate on.
 - Felt, upright and grand piano sounds, and a metronome with tap tempo.
-- **Takes Library & Stage Playback:** press **Record** or `R` (with a one-bar count-in when the metronome is on), then play takes back on stage with pause (`Space`), live scrubbing and `0.5×` / `0.75×` / `1×` speed control.
+- **Takes Library & Stage Playback:** press **Record** or `R` (with a one-bar count-in when the metronome is on), import `.mid` files by drag-and-drop, and play takes back on stage with pause (`Space`), live scrubbing, A/B phrase looping (`L`, `[`, `]`) and `0.5×` / `0.75×` / `1×` speed control.
 - **Video & MIDI export:** preview your take live in `16:9` or `9:16`, toggle **Staff**, **Keys** and **Logo**, name the take in place, and export as MP4 or MIDI.
 
 ![Mediant Focus Mode showing Fm11 on the circle of fifths and 88-key keyboard](docs/focus.png)
