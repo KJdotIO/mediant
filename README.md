@@ -12,30 +12,30 @@ Try it at https://mediant.dev in Chrome, Edge or Firefox. Safari doesn't support
 2. Allow MIDI access when the browser asks.
 3. Play. With no keyboard connected, keys A to K on your computer play an octave from middle C.
 
-Pick a key at the top of the page and chords are spelled for that key. Pick a sound to hear a built-in piano, or start the metronome and play along.
+Pick a key at the top of the page and chords are spelled for that key with Roman numerals. Pick a sound to hear a built-in piano, or start the metronome and play along.
 
 ## Features
 
-- Chord names with inversions, slash chords and extensions, such as Fm11 or Cmaj7/E.
-- Notes spelled for the chord or the key, so G♯ minor reads G♯, B and D♯.
-- Interval or note-name labels above every key you press.
-- Sustain pedal support, and a setting that keeps the last chord on screen after you let go.
+- Chord names with inversions, slash chords and extensions, such as Fm11 or Cmaj7/E — in **Standard** (`Cmaj7`, `Bm7♭5`, `Dm9`) or **Jazz / Real Book** (`CΔ7`, `Bø7`, `D-9`) style.
+- Notes spelled for the chord or the key, with Roman numerals and close alternative readings right inside the circle of fifths.
+- **Chord history tape** showing your recent progression at the bottom of the circle.
+- Interval or note-name labels above every key you press, plus sustain pedal support and **Hold last chord**.
+- **Focus mode** (`Shift+F`) for a distraction-free stage with just the circle, chord readout and 88-key keyboard.
 - Felt, upright and grand piano sounds, and a metronome with tap tempo.
-- Takes: press **Record** or R, play, and watch the take back. With the metronome on, you get a one-bar count-in.
-- Export a take as a MIDI file, or as a 16:9 or 9:16 video of the circle, staff and keyboard. Name a take in the list and the video shows the name as its title.
+- **Takes Library & Stage Playback:** press **Record** or `R` (with a one-bar count-in when the metronome is on), then play takes back on stage with pause (`Space`), live scrubbing and `0.5×` / `0.75×` / `1×` speed control.
+- **Video & MIDI export:** preview your take live in `16:9` or `9:16`, toggle **Staff**, **Keys** and **Logo**, name the take in place, and export as MP4 or MIDI.
 
-Mediant runs in your browser, with no account. Your playing never leaves your computer, and takes are saved in the browser you record them in. Chord names come from fixed music-theory rules, so the same notes always get the same name.
+![Mediant Focus Mode showing Fm11 on the circle of fifths and 88-key keyboard](docs/focus.png)
+
+Mediant runs in your browser, with no account. Your playing never leaves your computer, and takes are saved locally in the browser you record them in. Chord names come from fixed music-theory rules, so the same notes always get the same name.
 
 ## Record your DAW's sound
 
-A take can record the sound of Logic, Ableton or any other app along with your notes, and videos then use that sound. The browser can only record from an audio input, so you route the app's output to one. On a Mac:
+A take can pair your MIDI notes with audio from Logic, FL Studio, Ableton or any other app, and exported videos use that sound. You have three options:
 
-1. Install [BlackHole](https://github.com/ExistentialAudio/BlackHole) with `brew install --cask blackhole-2ch`, then restart.
-2. In **Audio MIDI Setup**, create a **Multi-Output Device** with your headphones or speakers and **BlackHole 2ch**.
-3. In your DAW, set the output device to **Multi-Output Device**.
-4. In Mediant, open **Settings**, click **Show input names**, and choose **BlackHole 2ch** under **Record sound from**.
-
-Mediant lines the recorded sound up with your notes.
+1. **Mac system audio (no driver):** in **Settings → Recording & DAW**, click **Connect** under **Mac system audio** and tick *"Also share system audio"* in Chrome's picker. Captures all system audio — mute notifications and other tabs while recording.
+2. **Attach a DAW bounce:** record your MIDI take cleanly, bounce a `.wav` or `.mp3` from your DAW, and drop it onto the take in the **Takes** library. Mediant aligns the audio to your notes automatically.
+3. **Hardware loopback or BlackHole 2ch (isolated DAW audio):** choose your interface's loopback input or install [BlackHole](https://github.com/ExistentialAudio/BlackHole) (`brew install --cask blackhole-2ch`), route your DAW to a Multi-Output Device in **Audio MIDI Setup**, and pick **BlackHole 2ch** under **Audio input device**.
 
 ## Packages
 
