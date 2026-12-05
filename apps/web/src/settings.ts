@@ -2,10 +2,14 @@ import type { Key } from "@mediant/theory";
 import { useCallback, useState } from "react";
 import type { SoundId } from "./audio/piano.ts";
 
+export type SymbolStyle = "standard" | "jazz";
+
 export interface Settings {
   holdLastChord: boolean;
   keyLabels: "intervals" | "notes";
   middleC: "C3" | "C4";
+  symbolStyle: SymbolStyle;
+  chordHistory: boolean;
   key: string;
   sound: SoundId | "";
   volume: number;
@@ -30,6 +34,8 @@ const DEFAULTS: Settings = {
   holdLastChord: false,
   keyLabels: "intervals",
   middleC: "C4",
+  symbolStyle: "standard",
+  chordHistory: true,
   key: "",
   sound: "",
   volume: 0.8,

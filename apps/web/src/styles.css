@@ -1,3 +1,4 @@
+@import "@fontsource-variable/archivo/wdth.css";
 @import "@fontsource-variable/plus-jakarta-sans";
 
 :root {
@@ -92,9 +93,13 @@ p {
 }
 
 .wordmark {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-family: "Archivo Variable", var(--font);
+  font-size: 15px;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
   color: var(--text);
 }
 
@@ -109,9 +114,10 @@ p {
 .menu-trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   height: 34px;
-  padding-inline: 12px 10px;
+  padding: 0 10px 0 12px;
   border: 0;
   border-radius: 10px;
   background: var(--panel);
@@ -120,6 +126,7 @@ p {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   transition-property: transform, background-color, box-shadow;
   transition-duration: 140ms;
@@ -285,19 +292,187 @@ p {
   stroke-linejoin: round;
 }
 
-/* Settings trigger */
+/* Settings & Focus triggers */
 
-.settings-button {
+.button.focus-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--panel);
+  color: var(--muted);
+  box-shadow: var(--highlight), 0 0 0 1px var(--line);
+}
+
+.focus-button svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.focus-exit {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 7px 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(32 32 32 / 0.88);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--highlight), 0 0 0 1px var(--line-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.22;
+  transition: opacity 180ms var(--ease-out), transform 140ms var(--ease-out);
+}
+
+.focus-exit kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.focus-exit:focus-visible {
+  opacity: 1;
+}
+
+/* Smooth GPU View Transition morph between normal and Focus Mode */
+
+.bar {
+  view-transition-name: bar;
+}
+
+.hero {
+  view-transition-name: hero;
+}
+
+.circle {
+  view-transition-name: circle;
+}
+
+.readout {
+  view-transition-name: readout;
+}
+
+.history-tape {
+  view-transition-name: history;
+}
+
+.inspector {
+  view-transition-name: inspector;
+}
+
+.deck {
+  view-transition-name: deck;
+}
+
+.keyboard {
+  view-transition-name: keyboard;
+}
+
+::view-transition-group(hero),
+::view-transition-group(circle),
+::view-transition-group(readout),
+::view-transition-group(history),
+::view-transition-group(deck),
+::view-transition-group(keyboard) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+::view-transition-old(bar),
+::view-transition-new(bar),
+::view-transition-old(inspector),
+::view-transition-new(inspector) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+::view-transition-old(circle),
+::view-transition-new(circle),
+::view-transition-old(readout),
+::view-transition-new(readout),
+::view-transition-old(keyboard),
+::view-transition-new(keyboard) {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+
+/* Focus mode layout: pure Circle + Chord + Keyboard, zero chrome */
+
+.app[data-focus="true"] {
+  max-width: 1440px;
+  padding: 20px 24px 20px;
+  grid-template-rows: 1fr auto;
+  gap: 16px;
+}
+
+.app[data-focus="true"] .bar,
+.app[data-focus="true"] .inspector,
+.app[data-focus="true"] .deck-row {
+  display: none;
+}
+
+.app[data-focus="true"] .stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app[data-focus="true"] .hero {
+  padding: 24px 24px 52px;
+}
+
+.app[data-focus="true"] .readout {
+  inset: 24px 24px 52px 24px;
+}
+
+.app[data-focus="true"] .circle {
+  width: min(100cqw - 48px, 100cqh - 76px, 640px);
+  height: min(100cqw - 48px, 100cqh - 76px, 640px);
+}
+
+.app[data-focus="true"] .deck {
+  padding: 12px 18px 10px;
+}
+
+.button.settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 7px;
   height: 34px;
-  padding-inline: 11px 13px;
+  padding: 0 13px 0 11px;
   background: var(--panel);
   box-shadow: var(--highlight), 0 0 0 1px var(--line);
 }
 
 .settings-button svg {
+  display: block;
   width: 15px;
   height: 15px;
   fill: none;
@@ -763,9 +938,13 @@ label.setting-row {
 
 .tempo-toggle,
 .tap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   height: 28px;
   border: 0;
   border-radius: 7px;
@@ -778,12 +957,12 @@ label.setting-row {
 }
 
 .tempo-toggle {
-  display: grid;
-  place-items: center;
-  width: 30px;
+  width: 28px;
+  padding: 0;
 }
 
 .tempo-toggle svg {
+  display: block;
   width: 15px;
   height: 15px;
   fill: none;
@@ -1353,14 +1532,19 @@ label.setting-row {
 
 .segmented button,
 .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   color: var(--muted);
   background: transparent;
   border: 0;
   border-radius: 8px;
-  padding: 6px 12px;
+  height: 30px;
+  padding: 0 12px;
   cursor: pointer;
   transition-property: transform, background-color, color, box-shadow;
   transition-duration: 140ms;
@@ -1368,7 +1552,8 @@ label.setting-row {
 }
 
 .segmented button {
-  padding: 5px 11px;
+  height: 26px;
+  padding: 0 11px;
   border-radius: 6px;
 }
 
@@ -1395,9 +1580,24 @@ label.setting-row {
   }
 
   .menu-trigger:hover,
+  .focus-button:hover,
   .settings-button:hover {
     background: var(--raised);
+    color: var(--text);
     box-shadow: var(--highlight), 0 0 0 1px var(--line-strong);
+  }
+
+  .focus-exit:hover {
+    opacity: 1;
+  }
+
+  .history-tape:hover .history-clear {
+    opacity: 1;
+  }
+
+  .history-clear:hover {
+    color: var(--text);
+    background: rgb(255 255 255 / 0.08);
   }
 
   .menu-option:hover {
@@ -1472,16 +1672,89 @@ button:focus-visible {
   place-items: center;
   min-height: 0;
   overflow: hidden;
-  padding: 20px;
+  padding: 20px 20px 44px;
   container-type: size;
-  background: radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.018) 0%, transparent 62%), var(--panel);
+  background: radial-gradient(circle at 50% 48%, rgb(255 255 255 / 0.018) 0%, transparent 62%), var(--panel);
 }
 
 .circle {
   display: block;
-  width: min(100cqw - 40px, 100cqh - 40px, 560px);
-  height: min(100cqw - 40px, 100cqh - 40px, 560px);
+  width: min(100cqw - 40px, 100cqh - 68px, 540px);
+  height: min(100cqw - 40px, 100cqh - 68px, 540px);
   overflow: visible;
+}
+
+/* Chord History Tape */
+
+.history-tape {
+  position: absolute;
+  inset: auto 20px 14px 20px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.history-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.history-item {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0.6;
+}
+
+.history-item.is-latest {
+  color: var(--text);
+  opacity: 1;
+}
+
+.history-sep {
+  font-size: 13px;
+  color: var(--faint);
+  opacity: 0.55;
+  user-select: none;
+}
+
+.history-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out), background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.history-clear:focus-visible {
+  opacity: 1;
+}
+
+.history-clear svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
 }
 
 .circle-track {
@@ -1543,7 +1816,7 @@ button:focus-visible {
 
 .readout {
   position: absolute;
-  inset: 0;
+  inset: 20px 20px 44px 20px;
   display: grid;
   align-content: center;
   justify-items: center;

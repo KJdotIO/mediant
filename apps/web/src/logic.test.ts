@@ -1,6 +1,6 @@
 import { identify, parseNote, type Reading } from "@mediant/theory";
 import { describe, expect, it } from "vitest";
-import { heldReading, noteGroups, octaveOf, ottava, releaseReading, RELEASE_WINDOW, type Sample } from "./logic.ts";
+import { heldReading, noteGroups, octaveOf, ottava, pushHistory, releaseReading, RELEASE_WINDOW, styleSymbol, type Sample } from "./logic.ts";
 
 const read = (notes: string): Reading => identify(notes.split(" ").map(parseNote))!;
 const symbol = (reading: Reading | null) => (reading?.kind === "chord" ? reading.symbol : reading?.kind);
@@ -80,5 +80,42 @@ describe("releaseReading", () => {
   it("shows a new note straight away", () => {
     const more = read("C4 E4 G4 B4 D5");
     expect(symbol(releaseReading([...history, { at: 1000, reading: more }], more, 1000))).toBe("Cmaj9");
+  });
+});
+
+describe("styleSymbol", () => {
+  it.each([
+    ["Cmaj7", "CΔ7"],
+    ["Cmaj9#11", "CΔ9♯11"],
+    ["Bm7b5", "Bø7"],
+    ["Bm7b5/D", "Bø7/D"],
+    ["F#dim7", "F♯°7"],
+    ["F#dim", "F♯°"],
+    ["Dm9", "D-9"],
+    ["Fm11", "F-11"],
+    ["Cm", "C-"],
+    ["Cm(maj7)", "C-Δ7"],
+    ["Caug", "C+"],
+    ["G13b9", "G13♭9"],
+    ["Am7/C", "A-7/C"],
+  ] as const)("formats %s in jazz style as %s", (input, expected) => {
+    expect(styleSymbol(input, "jazz")).toBe(expected);
+  });
+
+  it("keeps standard style unchanged aside from accidentals", () => {
+    expect(styleSymbol("Bm7b5", "standard")).toBe("Bm7♭5");
+    expect(styleSymbol("Cmaj7", "standard")).toBe("Cmaj7");
+  });
+});
+
+describe("pushHistory", () => {
+  it("skips consecutive duplicates and caps length at 6", () => {
+    let tape = pushHistory([], "Dm9", "ii9", 1);
+    tape = pushHistory(tape, "Dm9", "ii9", 2);
+    expect(tape.map((e) => e.symbol)).toEqual(["Dm9"]);
+    for (const [i, sym] of ["G13", "Cmaj9", "A7b13", "Dm7", "G7", "C6"].entries()) {
+      tape = pushHistory(tape, sym, undefined, i + 3);
+    }
+    expect(tape.map((e) => e.symbol)).toEqual(["G13", "Cmaj9", "A7b13", "Dm7", "G7", "C6"]);
   });
 });

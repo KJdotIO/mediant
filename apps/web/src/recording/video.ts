@@ -51,7 +51,11 @@ export interface VideoOptions extends FrameOptions {
  */
 export async function exportVideo(take: Take, layout: VideoLayout, options: VideoOptions): Promise<{ blob: Blob; extension: string }> {
   const { width, height } = LAYOUTS[layout];
-  await Promise.all([document.fonts.load(`700 40px "Archivo Variable"`), document.fonts.load("30px Bravura")]);
+  await Promise.all([
+    document.fonts.load(`700 40px "Plus Jakarta Sans Variable"`),
+    document.fonts.load(`800 30px "Archivo Variable"`),
+    document.fonts.load("30px Bravura"),
+  ]);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

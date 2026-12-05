@@ -1,17 +1,22 @@
 import { formatSymbol, identify, scaleNotes, type IdentifyOptions, type NoteReading, type Reading } from "@mediant/theory";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { useAudioBlocked } from "./audio/context.ts";
 import { SOUNDS, usePiano, type SoundId, type SoundState } from "./audio/piano.ts";
 import { Circle } from "./Circle.tsx";
 import { Keyboard } from "./Keyboard.tsx";
 import {
+  HISTORY_SETTLE_MS,
   HOLD_GRACE_MS,
   heldReading,
   noteGroups,
   octaveOf,
+  pushHistory,
   readingTitle,
   RELEASE_WINDOW,
   releaseReading,
+  styleSymbol,
+  type HistoryEntry,
   type Sample,
 } from "./logic.ts";
 import { MenuSelect, type SelectGroup } from "./MenuSelect.tsx";
@@ -83,6 +88,16 @@ export function App() {
   const octave = useComputerKeys(tracker);
   useWakeLock(tracker);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const toggleFocus = useCallback((next: boolean | ((current: boolean) => boolean)) => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const startVT = (document as Document & { startViewTransition?: (cb: () => void) => void }).startViewTransition;
+    if (!reduce && typeof startVT === "function") {
+      startVT.call(document, () => flushSync(() => setFocus(next)));
+    } else {
+      setFocus(next);
+    }
+  }, []);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
@@ -94,6 +109,25 @@ export function App() {
   const key = parseKey(settings.key);
   const options = useMemo<IdentifyOptions>(() => (key ? { key } : {}), [key?.tonic, key?.mode]);
   const keyNotes = useMemo(() => (options.key ? scaleNotes(options.key) : []), [options]);
+
+  // Shift+F toggles Focus mode (never bare F, which plays F4 on the computer keyboard). Esc exits Focus mode.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
+      if (event.key === "Escape" && focus && !settingsOpen && !document.querySelector(":popover-open")) {
+        event.preventDefault();
+        toggleFocus(false);
+        return;
+      }
+      if (event.shiftKey && event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+        if (settingsOpen) return;
+        event.preventDefault();
+        toggleFocus((f) => !f);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focus, settingsOpen, toggleFocus]);
 
   const live = useMemo(() => identify(harmony, options), [harmony, options]);
   // The chord to hold is worked out in the same render as the release. Waiting for an effect
@@ -132,6 +166,20 @@ export function App() {
   }, [live]);
   const held = useMemo(() => identify(heldNotes, options), [heldNotes, options]);
 
+  // Chord history tape: records each chord that holds past HISTORY_SETTLE_MS.
+  const [tape, setTape] = useState<HistoryEntry[]>([]);
+  const nextTapeId = useRef(1);
+  useEffect(() => {
+    if (!settings.chordHistory || live?.kind !== "chord") return;
+    const chordSymbol = live.symbol;
+    const chordRoman = live.roman;
+    const id = setTimeout(() => {
+      setTape((prev) => pushHistory(prev, chordSymbol, chordRoman, nextTapeId.current++));
+    }, HISTORY_SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [settings.chordHistory, live]);
+  useEffect(() => setTape([]), [clears]);
+
   const reading = shownLive ?? (!settled || settings.holdLastChord ? held : null);
   const dim = !live && settled && reading !== null;
   // The keys, circle, staff and Notes panel follow your hands. Only the chord name bridges the
@@ -144,10 +192,10 @@ export function App() {
   );
   const readingNotes = shape?.notes ?? EMPTY;
   const rootPc = shape?.kind === "chord" ? readingNotes.find((n) => n.degree === "1")?.pitchClass : undefined;
-  const heading = readingTitle(reading);
+  const heading = readingTitle(reading, settings.symbolStyle);
   const roman = reading?.kind === "chord" && reading.roman ? formatSymbol(reading.roman) : "";
   const status = statusText(midi, settings.midiInput);
-  const alternatives = shape?.kind === "chord" ? shape.alternatives.map((a) => formatSymbol(a.symbol)) : [];
+  const alternatives = shape?.kind === "chord" ? shape.alternatives.map((a) => styleSymbol(a.symbol, settings.symbolStyle)) : [];
   const groups = noteGroups(readingNotes);
 
   const [announcement, setAnnouncement] = useState("");
@@ -158,7 +206,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <div className="app">
+      <div className="app" data-focus={focus}>
         <header className="bar">
           <span className="wordmark">Mediant</span>
           <div className="controls">
@@ -185,6 +233,17 @@ export function App() {
             />
             <button
               type="button"
+              className="button focus-button"
+              aria-label="Focus mode"
+              title="Focus mode (Shift+F)"
+              onClick={() => toggleFocus(true)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" />
+              </svg>
+            </button>
+            <button
+              type="button"
               ref={settingsButton}
               className="button settings-button"
               aria-expanded={settingsOpen}
@@ -203,6 +262,17 @@ export function App() {
 
         <main className="stage">
           <section className="panel hero" aria-label="Circle of fifths">
+            {focus && (
+              <button
+                type="button"
+                className="focus-exit"
+                onClick={() => toggleFocus(false)}
+                aria-label="Exit focus mode"
+              >
+                <span>Exit focus</span>
+                <kbd>Esc</kbd>
+              </button>
+            )}
             <Circle notes={readingNotes} rootPc={rootPc} keyNotes={keyNotes} dim={dim} />
             <div className={`readout${dim ? " is-dim" : ""}`}>
               <span className="readout-roman">{roman || "\u00a0"}</span>
@@ -215,6 +285,42 @@ export function App() {
               )}
               <p className="readout-alt">{alternatives.length ? `or ${alternatives.join(" · ")}` : "\u00a0"}</p>
             </div>
+            {settings.chordHistory && (
+              <div className="history-tape" aria-label="Recent chords">
+                {tape.length > 0 && (
+                  <>
+                    <ol className="history-list">
+                      {tape.map((entry, i) => {
+                        const isLatest = i === tape.length - 1;
+                        return (
+                          <Fragment key={entry.id}>
+                            {i > 0 && (
+                              <li className="history-sep" aria-hidden="true">
+                                ›
+                              </li>
+                            )}
+                            <li className={`history-item${isLatest ? " is-latest" : ""}`}>
+                              {styleSymbol(entry.symbol, settings.symbolStyle)}
+                            </li>
+                          </Fragment>
+                        );
+                      })}
+                    </ol>
+                    <button
+                      type="button"
+                      className="history-clear"
+                      aria-label="Clear chord history"
+                      title="Clear history"
+                      onClick={() => setTape([])}
+                    >
+                      <svg viewBox="0 0 14 14" aria-hidden="true">
+                        <path d="M4 4l6 6M10 4l-6 6" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <p className="sr-only" aria-live="polite">
               {announcement}
             </p>

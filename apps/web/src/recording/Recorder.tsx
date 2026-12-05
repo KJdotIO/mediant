@@ -178,6 +178,7 @@ export function Recorder({ tracker, settings }: Props) {
         middleC: settings.middleC,
         mark: settings.videoMark,
         keyLabels: settings.keyLabels,
+        symbolStyle: settings.symbolStyle,
         onProgress: (progress) => setJob({ takeId: take.id, label, progress }),
       });
       download(blob, `${fileStem(take)}-${label.replace(":", "x")}.${extension}`);
