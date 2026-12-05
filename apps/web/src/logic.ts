@@ -1,11 +1,38 @@
 import { formatSymbol, type Degree, type NoteReading, type Reading } from "@mediant/theory";
+import type { SymbolStyle } from "./settings.ts";
+
+/** Formats a chord symbol in Standard (Cmaj7, Bm7♭5, Dm9) or Jazz / Real Book (CΔ7, Bø7, D-9) style. */
+export function styleSymbol(symbol: string, style: SymbolStyle = "standard"): string {
+  if (style !== "jazz") return formatSymbol(symbol);
+  const slash = symbol.indexOf("/");
+  const main = slash >= 0 ? symbol.slice(0, slash) : symbol;
+  const bass = slash >= 0 ? symbol.slice(slash) : "";
+  const match = /^([A-G][#b]?)(.*)$/.exec(main);
+  if (!match) return formatSymbol(symbol);
+  const [, root, rest = ""] = match;
+  let quality = rest;
+  // Order matters: handle half-diminished, minor-major, major, dim, aug, then minor.
+  if (quality.startsWith("m7b5")) {
+    quality = "ø7" + quality.slice(4);
+  } else if (quality.startsWith("m(maj") || quality.startsWith("mmaj")) {
+    quality = quality.replace(/^m\(maj([^)]*)\)/, "-Δ$1").replace(/^mmaj/, "-Δ");
+  } else {
+    quality = quality
+      .replace(/^maj/, "Δ")
+      .replace(/^dim7/, "°7")
+      .replace(/^dim/, "°")
+      .replace(/^aug/, "+")
+      .replace(/^m(?![a-z])/, "-");
+  }
+  return formatSymbol(`${root}${quality}${bass}`);
+}
 
 /** The big text for a reading: the chord symbol, the note, the interval name or "Cluster". */
-export function readingTitle(reading: Reading | null): string {
+export function readingTitle(reading: Reading | null, style: SymbolStyle = "standard"): string {
   if (!reading) return "";
   switch (reading.kind) {
     case "chord":
-      return formatSymbol(reading.symbol);
+      return styleSymbol(reading.symbol, style);
     case "note":
       return formatSymbol(reading.name);
     case "interval":
@@ -103,3 +130,20 @@ export function ottava(midi: readonly number[], clef: "treble" | "bass"): 0 | 1 
 
 /** Octave number for a MIDI note. Logic and Ableton call middle C "C3"; most other software calls it "C4". */
 export const octaveOf = (midi: number, middleC: "C3" | "C4") => Math.floor(midi / 12) - (middleC === "C3" ? 2 : 1);
+
+/** A chord must sound this long before entering the history tape, filtering out fast passing blips. */
+export const HISTORY_SETTLE_MS = 220;
+export const MAX_HISTORY = 6;
+
+export interface HistoryEntry {
+  id: number;
+  symbol: string;
+  roman?: string;
+}
+
+/** Appends a chord to the progression tape unless it repeats the last entry. */
+export function pushHistory(tape: readonly HistoryEntry[], symbol: string, roman: string | undefined, id: number): HistoryEntry[] {
+  if (tape.at(-1)?.symbol === symbol) return tape as HistoryEntry[];
+  const entry: HistoryEntry = roman ? { id, symbol, roman } : { id, symbol };
+  return [...tape, entry].slice(-MAX_HISTORY);
+}

@@ -207,6 +207,23 @@ export function SettingsPanel({ open, onClose, settings, update, midiInputs }: P
           <div className="settings-scroll" role="tabpanel">
             {tab === "display" && (
               <div className="settings-list">
+                <SettingRow
+                  title="Chord symbols"
+                  description="Standard (Cmaj7, Bm7♭5, Dm9) or Jazz / Real Book (CΔ7, Bø7, D-9)."
+                >
+                  <Segmented
+                    label="Chord symbols"
+                    value={settings.symbolStyle}
+                    options={[["standard", "Standard"], ["jazz", "Jazz"]]}
+                    onChange={(symbolStyle) => update({ symbolStyle })}
+                  />
+                </SettingRow>
+                <SettingSwitch
+                  title="Chord history"
+                  description="Show a quiet tape of your recent chords below the circle."
+                  checked={settings.chordHistory}
+                  onChange={(chordHistory) => update({ chordHistory })}
+                />
                 <SettingSwitch
                   title="Hold last chord"
                   description="Keep the chord lit on screen after you lift your hands."

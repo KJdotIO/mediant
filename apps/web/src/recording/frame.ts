@@ -1,7 +1,7 @@
 import { formatSymbol, identify, scaleNotes, type IdentifyOptions, type NoteReading, type Reading } from "@mediant/theory";
 import { Renderer } from "vexflow/bravura";
 import { HOLD_GRACE_MS, heldReading, octaveOf, readingTitle, type Sample } from "../logic.ts";
-import { parseKey } from "../settings.ts";
+import { parseKey, type SymbolStyle } from "../settings.ts";
 import { renderStaff, STAFF_SIZE } from "../Staff.tsx";
 import { fitTitle, TakeCursor, type Take } from "./take.ts";
 
@@ -47,28 +47,38 @@ export const LAYOUTS: Record<VideoLayout, LayoutSpec> = {
 };
 
 const COLOURS = {
-  bg: "#151515",
-  panel: "#1c1c1c",
-  raised: "#262626",
-  line: "#383838",
-  text: "#f2efe9",
-  muted: "#9b978f",
-  faint: "#67635d",
+  bg: "#101010",
+  panel: "#171717",
+  raised: "#1c1c1c",
+  keyNode: "#222222",
+  line: "rgb(255 255 255 / 0.08)",
+  lineKey: "rgb(255 255 255 / 0.16)",
+  text: "#f5f5f5",
+  keyText: "#d0d0d0",
+  muted: "#969696",
+  faint: "#5e5e5e",
   root: "#ff8f3f",
-  tone: "#ede0c4",
-  toneBlack: "#c9b78f",
-  onLight: "#1a140e",
-  white: "#e8e5df",
-  black: "#0e0e0e",
-  ringingWhite: "#c9c5bd",
-  ringingBlack: "#34322e",
+  rootFill: "rgb(255 143 63 / 0.10)",
+  rootRing: "rgb(255 143 63 / 0.36)",
+  tone: "#e8d3a7",
+  toneBlack: "#c7b07e",
+  toneBlackCap: "#d8c292",
+  rootBlackCap: "#ff9f5a",
+  onLight: "#101010",
+  white: "#f5f5f5",
+  black: "#0d0d0d",
+  blackCap: "#1c1c1c",
+  felt: "#241412",
+  ringingWhite: "#cccccc",
+  ringingBlack: "#303030",
 };
 
-const FONT = '"Archivo Variable", -apple-system, sans-serif';
+const FONT = '"Plus Jakarta Sans Variable", -apple-system, sans-serif';
+const LOGO_FONT = '"Archivo Variable", -apple-system, sans-serif';
 const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5] as const;
 const DEFAULT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
 const BLACK = new Set([1, 3, 6, 8, 10]);
-const DIM = 0.42;
+const DIM = 0.36;
 const TITLE_SIZE = 30;
 const TITLE_MIN_SIZE = 22;
 const TITLE_LEADING = 1.25;
@@ -101,6 +111,7 @@ export interface FrameOptions {
   middleC: "C3" | "C4";
   mark: boolean;
   keyLabels: "intervals" | "notes";
+  symbolStyle?: SymbolStyle;
 }
 
 /** Draws video frames for a take, one moment at a time, in time order. */
@@ -158,6 +169,8 @@ export class FrameRenderer {
     const ringing = live ? sounding.filter((n) => !notes.includes(n)) : [];
     const readingNotes = reading?.notes ?? [];
     const rootPc = reading?.kind === "chord" ? readingNotes.find((n) => n.degree === "1")?.pitchClass : undefined;
+    const style = this.options.symbolStyle ?? "standard";
+    const roman = reading?.kind === "chord" && reading.roman ? formatSymbol(reading.roman) : "";
 
     const { ctx, spec } = this;
     ctx.globalAlpha = 1;
@@ -165,17 +178,24 @@ export class FrameRenderer {
     ctx.fillRect(0, 0, spec.width, spec.height);
     this.drawMark();
     ctx.globalAlpha = dim ? DIM : 1;
-    this.drawCircle(readingNotes, rootPc, readingTitle(reading));
+    this.drawCircle(readingNotes, rootPc, readingTitle(reading, style), roman);
     this.drawStaff(readingNotes, rootPc);
     this.drawKeys(readingNotes, rootPc, pressed, ringing);
     ctx.globalAlpha = 1;
     this.drawDetails();
   }
 
-  private text(text: string, x: number, y: number, size: number, colour: string, options: { weight?: number; wide?: boolean; align?: CanvasTextAlign } = {}) {
+  private text(
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    colour: string,
+    options: { weight?: number; logo?: boolean; align?: CanvasTextAlign } = {},
+  ) {
     const { ctx } = this;
-    ctx.font = `${options.weight ?? 700} ${size}px ${FONT}`;
-    ctx.fontStretch = options.wide ? "expanded" : "normal";
+    ctx.font = `${options.weight ?? 700} ${size}px ${options.logo ? LOGO_FONT : FONT}`;
+    ctx.fontStretch = options.logo ? "expanded" : "normal";
     ctx.textAlign = options.align ?? "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = colour;
@@ -194,33 +214,33 @@ export class FrameRenderer {
     };
     const fitted = title ? fitTitle(title, mark.width, { max: TITLE_SIZE, min: TITLE_MIN_SIZE }, measure) : null;
     const y = mark.y - (fitted && fitted.lines.length > 1 ? mark.lift : 0);
-    if (this.options.mark) this.text("MEDIANT", mark.x, y, 30, COLOURS.text, { weight: 800, wide: true, align: mark.align });
+    if (this.options.mark) this.text("MEDIANT", mark.x, y, 28, COLOURS.text, { weight: 800, logo: true, align: mark.align });
     if (!fitted) return;
     fitted.lines.forEach((line, i) => {
-      const lineY = (this.options.mark ? y + 48 : y) + i * fitted.size * TITLE_LEADING;
-      this.text(line, mark.x, lineY, fitted.size, COLOURS.tone, { weight: 600, align: mark.align });
+      const lineY = (this.options.mark ? y + 46 : y) + i * fitted.size * TITLE_LEADING;
+      this.text(line, mark.x, lineY, fitted.size, COLOURS.muted, { weight: 600, align: mark.align });
     });
   }
 
   /** The key and tempo, in the corner of the staff panel like the marking at the top of a score. */
   private drawDetails() {
     const key = parseKey(this.take.key);
-    const details = [key && `${formatSymbol(key.tonic)} ${key.mode}`, this.take.bpm && `${this.take.bpm} BPM`].filter(Boolean).join("   ");
+    const details = [key && `${formatSymbol(key.tonic)} ${key.mode}`, this.take.bpm && `${this.take.bpm} BPM`].filter(Boolean).join("  ·  ");
     const { x, y } = this.spec.staff;
-    if (details) this.text(details.toUpperCase(), x + 34, y + 40, 16, COLOURS.muted, { wide: true, align: "left" });
+    if (details) this.text(details, x + 34, y + 38, 17, COLOURS.muted, { weight: 500, align: "left" });
   }
 
-  private drawCircle(notes: NoteReading[], rootPc: number | undefined, title: string) {
+  private drawCircle(notes: NoteReading[], rootPc: number | undefined, title: string, roman: string) {
     const { ctx } = this;
     const { cx, cy, r } = this.spec.circle;
-    const node = r * 0.145;
+    const node = r * 0.14;
     const names = new Map(notes.map((n) => [n.pitchClass, withoutOctave(n.name)]));
     const at = (i: number) => {
       const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
       return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
     };
 
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.75;
     ctx.strokeStyle = COLOURS.line;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -235,16 +255,12 @@ export class FrameRenderer {
         else ctx.moveTo(p.x, p.y);
       });
       if (lit.length > 2) ctx.closePath();
-      ctx.save();
-      ctx.shadowColor = "rgb(255 143 63 / 0.6)";
-      ctx.shadowBlur = node * 0.6;
-      ctx.fillStyle = "rgb(255 143 63 / 0.12)";
+      ctx.fillStyle = COLOURS.rootFill;
       if (lit.length > 2) ctx.fill();
       ctx.strokeStyle = COLOURS.root;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 3;
       ctx.lineJoin = "round";
       ctx.stroke();
-      ctx.restore();
     }
 
     FIFTHS.forEach((pc, i) => {
@@ -252,32 +268,36 @@ export class FrameRenderer {
       const on = names.has(pc);
       const isRoot = on && pc === rootPc;
       const inKey = this.keyNotes.has(pc);
-      ctx.save();
-      if (on) {
-        ctx.shadowColor = isRoot ? "rgb(255 143 63 / 0.7)" : "rgb(237 224 196 / 0.5)";
-        ctx.shadowBlur = node * 0.7;
+
+      if (isRoot) {
+        ctx.beginPath();
+        ctx.arc(x, y, node + r * 0.032, 0, Math.PI * 2);
+        ctx.strokeStyle = COLOURS.rootRing;
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
+
       ctx.beginPath();
       ctx.arc(x, y, node, 0, Math.PI * 2);
-      ctx.fillStyle = isRoot ? COLOURS.root : on ? COLOURS.tone : COLOURS.raised;
+      ctx.fillStyle = isRoot ? COLOURS.root : on ? COLOURS.text : inKey ? COLOURS.keyNode : COLOURS.raised;
       ctx.fill();
-      ctx.restore();
       if (!on) {
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = inKey ? COLOURS.faint : COLOURS.line;
+        ctx.strokeStyle = inKey ? COLOURS.lineKey : COLOURS.line;
         ctx.stroke();
       }
       const label = names.get(pc) ?? this.keyNotes.get(pc) ?? DEFAULT_NAMES[pc]!;
-      this.text(formatSymbol(label), x, y + 1, node * 0.66, on ? COLOURS.onLight : inKey ? COLOURS.text : COLOURS.faint);
+      this.text(formatSymbol(label), x, y + 1, node * 0.64, on ? COLOURS.onLight : inKey ? COLOURS.keyText : COLOURS.faint);
     });
 
     if (!title) return;
-    let size = r * 0.4;
+    let size = r * 0.38;
     ctx.font = `700 ${size}px ${FONT}`;
     ctx.fontStretch = "normal";
     const room = r * 1.3;
     const width = ctx.measureText(title).width;
     if (width > room) size *= room / width;
+    if (roman) this.text(roman, cx, cy - size * 0.72, Math.max(20, r * 0.085), COLOURS.root, { weight: 600 });
     this.text(title, cx, cy + size * 0.04, size, COLOURS.text);
   }
 
@@ -286,8 +306,11 @@ export class FrameRenderer {
     const box = this.spec.staff;
     ctx.fillStyle = COLOURS.panel;
     ctx.beginPath();
-    ctx.roundRect(box.x, box.y, box.w, box.h, 28);
+    ctx.roundRect(box.x, box.y, box.w, box.h, 24);
     ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = COLOURS.line;
+    ctx.stroke();
 
     const scale = Math.min((box.w - 48) / STAFF_SIZE.width, (box.h - 48) / STAFF_SIZE.height);
     const id = `${notes.map((n) => n.name).join(",")}|${rootPc}`;
@@ -314,8 +337,14 @@ export class FrameRenderer {
     for (let m = low; m <= high; m++) if (!BLACK.has(m % 12)) whites++;
     const kw = box.w / whites;
     const bw = kw * 0.58;
-    const bh = box.h * 0.62;
-    const labelSize = Math.min(22, kw * 0.48);
+    const bh = box.h * 0.61;
+    const labelSize = Math.min(22, kw * 0.46);
+
+    // Subtle keybed felt strip above the keys
+    ctx.fillStyle = COLOURS.felt;
+    ctx.beginPath();
+    ctx.roundRect(box.x, box.y - 3, box.w, 4, 2);
+    ctx.fill();
 
     const keys: Array<{ midi: number; black: boolean; x: number }> = [];
     let index = 0;
@@ -328,15 +357,25 @@ export class FrameRenderer {
     const paint = ({ midi, black, x }: (typeof keys)[number]) => {
       const note = byMidi.get(midi);
       const isRoot = note && note.pitchClass === rootPc;
-      ctx.beginPath();
-      if (black) ctx.roundRect(x, box.y, bw, bh, [0, 0, 4, 4]);
-      else ctx.roundRect(x + 1.5, box.y, kw - 3, box.h, [0, 0, 6, 6]);
       const base = black ? COLOURS.black : COLOURS.white;
       const lit = isRoot ? COLOURS.root : black ? COLOURS.toneBlack : COLOURS.tone;
       const sustained = note && pressed && !pressed.has(midi);
       const rest = ringing.includes(midi) ? (black ? COLOURS.ringingBlack : COLOURS.ringingWhite) : base;
+
+      ctx.beginPath();
+      if (black) ctx.roundRect(x, box.y, bw, bh, [0, 0, 4, 4]);
+      else ctx.roundRect(x + 1.5, box.y, kw - 3, box.h, [0, 0, 6, 6]);
       ctx.fillStyle = !note ? rest : sustained ? mix(lit, base, isRoot ? 0.5 : 0.55) : lit;
       ctx.fill();
+
+      if (black && !sustained) {
+        const cap = !note ? (ringing.includes(midi) ? COLOURS.ringingBlack : COLOURS.blackCap) : isRoot ? COLOURS.rootBlackCap : COLOURS.toneBlackCap;
+        ctx.beginPath();
+        ctx.roundRect(x + 2, box.y + 1, bw - 4, bh - 9, 2);
+        ctx.fillStyle = cap;
+        ctx.fill();
+      }
+
       if (note) {
         const label = this.options.keyLabels === "intervals" ? (note.degree ?? "") : withoutOctave(note.name);
         const width = black ? bw : kw;
