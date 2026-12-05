@@ -1,9 +1,43 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { MenuSelect, type SelectGroup } from "./MenuSelect.tsx";
 import { AudioSource } from "./recording/AudioSource.tsx";
 import { Segmented } from "./Segmented.tsx";
 import type { Settings } from "./settings.ts";
-import { Info, Setting, Switch } from "./Tip.tsx";
-import { VoicingGuide } from "./VoicingGuide.tsx";
+
+type TabId = "display" | "audio" | "recording";
+
+const TABS: ReadonlyArray<{ id: TabId; label: string; icon: ReactNode }> = [
+  {
+    id: "display",
+    label: "Display",
+    icon: (
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="2" y="3" width="12" height="8.5" rx="1.5" />
+        <path d="M5.5 14h5M8 11.5V14" />
+      </svg>
+    ),
+  },
+  {
+    id: "audio",
+    label: "Audio & MIDI",
+    icon: (
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 6.2h2.5L9 3.3v9.4L5.5 9.8H3z" />
+        <path d="M11.5 5.8a3.2 3.2 0 0 1 0 4.4M13.2 4a5.6 5.6 0 0 1 0 8" />
+      </svg>
+    ),
+  },
+  {
+    id: "recording",
+    label: "Recording & DAW",
+    icon: (
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.5" />
+        <circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+];
 
 interface Props {
   open: boolean;
@@ -14,9 +48,64 @@ interface Props {
   midiInputs: string[];
 }
 
-function Slider({ label, tip, value, min = 0, max = 1, step = 0.01, unit, onChange }: {
-  label: string;
-  tip?: string;
+export function SettingRow({
+  title,
+  description,
+  as: Tag = "div",
+  children,
+}: {
+  title: string;
+  description?: string | undefined;
+  as?: "div" | "label";
+  children: ReactNode;
+}) {
+  return (
+    <Tag className="setting-row">
+      <div className="setting-copy">
+        <span className="setting-title">{title}</span>
+        {description && <span className="setting-desc">{description}</span>}
+      </div>
+      <div className="setting-control">{children}</div>
+    </Tag>
+  );
+}
+
+export function SettingSwitch({
+  title,
+  description,
+  checked,
+  onChange,
+}: {
+  title: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <SettingRow as="label" title={title} description={description}>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </SettingRow>
+  );
+}
+
+function SettingSlider({
+  title,
+  description,
+  value,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  unit,
+  onChange,
+}: {
+  title: string;
+  description?: string;
   value: number;
   min?: number;
   max?: number;
@@ -24,32 +113,33 @@ function Slider({ label, tip, value, min = 0, max = 1, step = 0.01, unit, onChan
   unit?: string;
   onChange: (value: number) => void;
 }) {
+  const fill = `${((value - min) / (max - min)) * 100}%`;
+  const display = unit ? `${value} ${unit}` : `${Math.round(value * 100)}%`;
   return (
-    <Setting as="label" label={label} tip={tip}>
-      {(describedBy) => (
-        <span className="slider-value">
-          <input
-            type="range"
-            className="slider"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            aria-describedby={describedBy}
-            onChange={(e) => onChange(Number(e.target.value))}
-          />
-          {unit && <output>{`${value} ${unit}`}</output>}
-        </span>
-      )}
-    </Setting>
+    <SettingRow as="label" title={title} description={description}>
+      <span className="slider-value">
+        <input
+          type="range"
+          className="slider"
+          style={{ "--fill": fill } as CSSProperties}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        <output>{display}</output>
+      </span>
+    </SettingRow>
   );
 }
 
 /**
- * Settings in a panel over the right-hand column. The circle and keyboard stay in view, so a
- * change shows straight away, and you can keep playing while it's open.
+ * Centered tabbed Settings window. Calm, scannable, with inline descriptions
+ * and a dedicated Recording & DAW tab instead of a long scrolling drawer.
  */
 export function SettingsPanel({ open, onClose, settings, update, midiInputs }: Props) {
+  const [tab, setTab] = useState<TabId>("display");
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -60,133 +150,168 @@ export function SettingsPanel({ open, onClose, settings, update, midiInputs }: P
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  const midiGroups = useMemo<SelectGroup[]>(() => {
+    const options = [{ value: "", label: "All inputs" }];
+    if (settings.midiInput && !midiInputs.includes(settings.midiInput)) {
+      options.push({ value: settings.midiInput, label: `${settings.midiInput} (not connected)` });
+    }
+    for (const name of midiInputs) options.push({ value: name, label: name });
+    return [{ options }];
+  }, [midiInputs, settings.midiInput]);
+
   return (
-    <aside id="settings" className="settings-panel" data-open={open} aria-label="Settings" aria-hidden={!open} inert={!open}>
-      <div className="settings-head">
-        <h2 className="label">Settings</h2>
-        <button ref={close} type="button" className="icon-button" onClick={onClose} aria-label="Close settings">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </button>
-      </div>
+    <>
+      <div className="settings-scrim" data-open={open} aria-hidden="true" onClick={onClose} />
+      <div
+        id="settings"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        className="settings-modal"
+        data-open={open}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <nav className="settings-sidebar" aria-label="Settings sections">
+          <div className="settings-sidebar-head">
+            <h2 className="settings-heading">Settings</h2>
+          </div>
+          <div className="settings-tabs" role="tablist" aria-orientation="vertical">
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === item.id}
+                className="settings-tab"
+                onClick={() => setTab(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="credits">Pianos by Tom Guder (Felt) and Versilian Studios (Upright & Grand).</p>
+        </nav>
 
-      {(midiInputs.length > 1 || settings.midiInput) && (
-        <section className="settings-group" aria-labelledby="settings-keyboard">
-          <h3 id="settings-keyboard" className="settings-group-title">Keyboard</h3>
-          <Setting as="label" label="MIDI input" tip="Listen to one keyboard, so a DAW passing notes through doesn't double them.">
-            {(describedBy) => (
-            <span className="select is-compact">
-              <select value={settings.midiInput} aria-describedby={describedBy} onChange={(e) => update({ midiInput: e.target.value })}>
-                <option value="">All inputs</option>
-                {settings.midiInput && !midiInputs.includes(settings.midiInput) && (
-                  <option value={settings.midiInput}>{settings.midiInput} (not connected)</option>
-                )}
-                {midiInputs.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </span>
+        <div className="settings-content">
+          <div className="settings-content-head">
+            <h3 className="settings-tab-title">{TABS.find((t) => t.id === tab)?.label}</h3>
+            <button ref={close} type="button" className="icon-button" onClick={onClose} aria-label="Close settings">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="settings-scroll" role="tabpanel">
+            {tab === "display" && (
+              <div className="settings-list">
+                <SettingSwitch
+                  title="Hold last chord"
+                  description="Keep the chord lit on screen after you lift your hands."
+                  checked={settings.holdLastChord}
+                  onChange={(holdLastChord) => update({ holdLastChord })}
+                />
+                <SettingRow
+                  title="Key labels"
+                  description="Show each played key's interval from the root or its note name."
+                >
+                  <Segmented
+                    label="Key labels"
+                    value={settings.keyLabels}
+                    options={[["intervals", "Intervals"], ["notes", "Notes"]]}
+                    onChange={(keyLabels) => update({ keyLabels })}
+                  />
+                </SettingRow>
+                <SettingRow
+                  title="Middle C"
+                  description="Logic and Ableton label middle C as C3. Most other apps use C4."
+                >
+                  <Segmented
+                    label="Middle C"
+                    value={settings.middleC}
+                    options={[["C3", "C3"], ["C4", "C4"]]}
+                    onChange={(middleC) => update({ middleC })}
+                  />
+                </SettingRow>
+              </div>
             )}
-          </Setting>
-        </section>
-      )}
 
-      <section className="settings-group" aria-labelledby="settings-display">
-        <h3 id="settings-display" className="settings-group-title">Display</h3>
-        <Switch
-          label="Hold last chord"
-          tip="Keep the last chord on screen after you let go, until you play the next one."
-          checked={settings.holdLastChord}
-          onChange={(holdLastChord) => update({ holdLastChord })}
-        />
-        <Setting label="Key labels" tip="Show each note's interval from the root, such as ♭3, or its name, such as E♭.">
-          {(describedBy) => (
-            <Segmented
-              label="Key labels"
-              value={settings.keyLabels}
-              options={[["intervals", "Intervals"], ["notes", "Notes"]]}
-              onChange={(keyLabels) => update({ keyLabels })}
-              describedBy={describedBy}
-            />
-          )}
-        </Setting>
-        <Setting label="Middle C" tip="Logic and Ableton call middle C C3. Most other apps call it C4.">
-          {(describedBy) => (
-            <Segmented
-              label="Middle C"
-              value={settings.middleC}
-              options={[["C3", "C3"], ["C4", "C4"]]}
-              onChange={(middleC) => update({ middleC })}
-              describedBy={describedBy}
-            />
-          )}
-        </Setting>
-      </section>
+            {tab === "audio" && (
+              <div className="settings-list">
+                {(midiInputs.length > 1 || settings.midiInput) && (
+                  <SettingRow
+                    title="MIDI input"
+                    description="Listen to one keyboard so a DAW passing MIDI through doesn't double notes."
+                  >
+                    <MenuSelect
+                      ariaLabel="MIDI input"
+                      value={settings.midiInput}
+                      groups={midiGroups}
+                      compact
+                      onChange={(midiInput) => update({ midiInput })}
+                    />
+                  </SettingRow>
+                )}
+                <SettingSlider
+                  title="Piano volume"
+                  description="Output level of the built-in sampled piano."
+                  value={settings.volume}
+                  onChange={(volume) => update({ volume })}
+                />
+                <SettingRow
+                  title="Beats per bar"
+                  description="Time signature accent pattern for the metronome and count-in."
+                >
+                  <Segmented
+                    label="Beats per bar"
+                    value={String(settings.beats)}
+                    options={[["2", "2"], ["3", "3"], ["4", "4"], ["6", "6"]]}
+                    onChange={(beats) => update({ beats: Number(beats) })}
+                  />
+                </SettingRow>
+                <SettingSlider
+                  title="Metronome volume"
+                  description="Click level during practice and recording count-in."
+                  value={settings.clickVolume}
+                  onChange={(clickVolume) => update({ clickVolume })}
+                />
+              </div>
+            )}
 
-      <section className="settings-group" aria-labelledby="settings-suggestions">
-        <h3 id="settings-suggestions" className="settings-group-title">Suggestions</h3>
-        <Switch
-          label="Suggest next chords"
-          tip="Show chords that could follow the one you hold, and mark the first on the keyboard."
-          checked={settings.suggestions}
-          onChange={(suggestions) => update({ suggestions })}
-        />
-        <Setting
-          label="Voicing"
-          info={
-            <Info title="Voicing">
-              <VoicingGuide />
-            </Info>
-          }
-        >
-          {() => (
-            <Segmented
-              label="Voicing"
-              value={settings.voicing}
-              options={[["closest", "Closest"], ["root", "Root"], ["rich", "Rich"]]}
-              onChange={(voicing) => update({ voicing })}
-            />
-          )}
-        </Setting>
-      </section>
-
-      <section className="settings-group" aria-labelledby="settings-sound">
-        <h3 id="settings-sound" className="settings-group-title">Sound</h3>
-        <Slider label="Piano volume" value={settings.volume} onChange={(volume) => update({ volume })} />
-      </section>
-
-      <section className="settings-group" aria-labelledby="settings-metronome">
-        <h3 id="settings-metronome" className="settings-group-title">Metronome</h3>
-        <Setting label="Beats per bar">
-          {() => (
-            <Segmented
-              label="Beats per bar"
-              value={String(settings.beats)}
-              options={[["2", "2"], ["3", "3"], ["4", "4"], ["6", "6"]]}
-              onChange={(beats) => update({ beats: Number(beats) })}
-            />
-          )}
-        </Setting>
-        <Slider label="Click volume" value={settings.clickVolume} onChange={(clickVolume) => update({ clickVolume })} />
-      </section>
-
-      <section className="settings-group" aria-labelledby="settings-recording">
-        <h3 id="settings-recording" className="settings-group-title">Recording</h3>
-        <AudioSource settings={settings} update={update} active={open} />
-        <Slider label="Silence before a take" tip="Kept before your first note when the take is saved." value={settings.leadIn} max={5} step={0.5} unit="s" onChange={(leadIn) => update({ leadIn })} />
-        <Slider label="Silence after a take" tip="Kept after the last sound fades, so the end doesn't cut off." value={settings.tail} max={5} step={0.5} unit="s" onChange={(tail) => update({ tail })} />
-        <Switch
-          label="Mediant logo on videos"
-          tip="Put the Mediant name above the take's title in exported videos."
-          checked={settings.videoMark}
-          onChange={(videoMark) => update({ videoMark })}
-        />
-      </section>
-
-      <p className="credits">Pianos by Tom Guder (Felt) and Versilian Studios (Upright and Grand).</p>
-    </aside>
+            {tab === "recording" && (
+              <div className="settings-list">
+                <AudioSource settings={settings} update={update} active={open && tab === "recording"} />
+                <SettingSlider
+                  title="Lead-in silence"
+                  description="Kept before your first note when a take is saved."
+                  value={settings.leadIn}
+                  max={5}
+                  step={0.5}
+                  unit="s"
+                  onChange={(leadIn) => update({ leadIn })}
+                />
+                <SettingSlider
+                  title="Tail silence"
+                  description="Kept after your last note fades so reverb tails don't cut off."
+                  value={settings.tail}
+                  max={5}
+                  step={0.5}
+                  unit="s"
+                  onChange={(tail) => update({ tail })}
+                />
+                <SettingSwitch
+                  title="Mediant mark on videos"
+                  description="Show the Mediant wordmark above the take title in exported videos."
+                  checked={settings.videoMark}
+                  onChange={(videoMark) => update({ videoMark })}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
