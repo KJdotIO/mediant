@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { useAudioBlocked } from "./audio/context.ts";
 import { SOUNDS, usePiano, type SoundId, type SoundState } from "./audio/piano.ts";
 import { Circle } from "./Circle.tsx";
+import { ChordLookup, type LookupSelection } from "./ChordLookup.tsx";
 import { Keyboard } from "./Keyboard.tsx";
 import {
   HISTORY_SETTLE_MS,
@@ -90,16 +91,33 @@ export function App() {
   useWakeLock(tracker);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookup, setLookup] = useState<LookupSelection | null>(null);
   const [focus, setFocus] = useState(false);
-  const toggleFocus = useCallback((next: boolean | ((current: boolean) => boolean)) => {
+  const runViewTransition = useCallback((updateFn: () => void) => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const startVT = (document as Document & { startViewTransition?: (cb: () => void) => void }).startViewTransition;
     if (!reduce && typeof startVT === "function") {
-      startVT.call(document, () => flushSync(() => setFocus(next)));
+      startVT.call(document, () => flushSync(updateFn));
     } else {
-      setFocus(next);
+      updateFn();
     }
   }, []);
+  const toggleFocus = useCallback(
+    (next: boolean | ((current: boolean) => boolean)) => runViewTransition(() => setFocus(next)),
+    [runViewTransition],
+  );
+  const toggleLookup = useCallback(
+    (next?: boolean) =>
+      runViewTransition(() => {
+        setLookupOpen((open) => {
+          const target = next ?? !open;
+          if (!target) setLookup(null);
+          return target;
+        });
+      }),
+    [runViewTransition],
+  );
   const settingsButton = useRef<HTMLButtonElement>(null);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
@@ -122,6 +140,13 @@ export function App() {
         setShortcutsOpen((o) => !o);
         return;
       }
+      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+        if (settingsOpen || shortcutsOpen) return;
+        event.preventDefault();
+        if (focus) toggleFocus(false);
+        toggleLookup();
+        return;
+      }
       if (event.key === "Escape" && focus && !settingsOpen && !shortcutsOpen && !document.querySelector(":popover-open")) {
         event.preventDefault();
         toggleFocus(false);
@@ -135,7 +160,12 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focus, settingsOpen, shortcutsOpen, toggleFocus]);
+  }, [focus, settingsOpen, shortcutsOpen, toggleFocus, toggleLookup]);
+
+  // Hand control straight back to the user's hands the moment they touch a key.
+  useEffect(() => {
+    if (harmony.length > 0 && lookup) setLookup(null);
+  }, [harmony.length, lookup]);
 
   const live = useMemo(() => identify(harmony, options), [harmony, options]);
   // The chord to hold is worked out in the same render as the release. Waiting for an effect
@@ -188,22 +218,33 @@ export function App() {
   }, [settings.chordHistory, live]);
   useEffect(() => setTape([]), [clears]);
 
-  const reading = shownLive ?? (!settled || settings.holdLastChord ? held : null);
-  const dim = !live && settled && reading !== null;
+  const activeLookup = lookupOpen && lookup && harmony.length === 0 ? lookup : null;
+  const lookupReading = useMemo(
+    () => (activeLookup ? identify(activeLookup.notes, options) : null),
+    [activeLookup, options],
+  );
+
+  const reading = lookupReading ?? shownLive ?? (!settled || settings.holdLastChord ? held : null);
+  const dim = !activeLookup && !live && settled && reading !== null;
   // The keys, circle, staff and Notes panel follow your hands. Only the chord name bridges the
   // short gap between chords, unless Hold last chord keeps everything.
-  const shape = live ?? (settings.holdLastChord ? reading : null);
+  const shape = lookupReading ?? live ?? (settings.holdLastChord ? reading : null);
   const pressed = useMemo(() => (live ? new Set(heldKeys) : undefined), [live, heldKeys]);
   const ringing = useMemo(
     () => (live && notes.length > harmony.length ? new Set(notes.filter((n) => !harmony.includes(n))) : undefined),
     [live, notes, harmony],
   );
   const readingNotes = shape?.notes ?? EMPTY;
-  const rootPc = shape?.kind === "chord" ? readingNotes.find((n) => n.degree === "1")?.pitchClass : undefined;
-  const heading = readingTitle(reading, settings.symbolStyle);
-  const roman = reading?.kind === "chord" && reading.roman ? formatSymbol(reading.roman) : "";
+  const rootPc = activeLookup ? activeLookup.rootPc : shape?.kind === "chord" ? readingNotes.find((n) => n.degree === "1")?.pitchClass : undefined;
+  const heading = activeLookup ? styleSymbol(activeLookup.symbol, settings.symbolStyle) : readingTitle(reading, settings.symbolStyle);
+  const roman = activeLookup
+    ? (activeLookup.voicingLabel ?? "")
+    : reading?.kind === "chord" && reading.roman
+      ? formatSymbol(reading.roman)
+      : "";
   const status = statusText(midi, settings.midiInput);
-  const alternatives = shape?.kind === "chord" ? shape.alternatives.map((a) => styleSymbol(a.symbol, settings.symbolStyle)) : [];
+  const alternatives =
+    !activeLookup && shape?.kind === "chord" ? shape.alternatives.map((a) => styleSymbol(a.symbol, settings.symbolStyle)) : [];
   const groups = noteGroups(readingNotes);
 
   const [announcement, setAnnouncement] = useState("");
@@ -239,6 +280,15 @@ export function App() {
               volume={settings.clickVolume}
               onBpm={(bpm) => update({ bpm })}
             />
+            <button
+              type="button"
+              className="button chords-button"
+              aria-expanded={lookupOpen}
+              title="Chord lookup (/)"
+              onClick={() => toggleLookup()}
+            >
+              Chords
+            </button>
             <button
               type="button"
               className="button focus-button"
@@ -334,28 +384,38 @@ export function App() {
             </p>
           </section>
 
-          <section className={`panel inspector${dim ? " is-dim" : ""}`} aria-label="Chord notes and staff">
-            <div className="inspector-notes">
-              <div className="tones">
-                {groups.length ? (
-                  groups.map((g) => (
-                    <div key={g.id} className={`tone${g.pitchClass === rootPc ? " is-root" : ""}`}>
-                      <span className="tone-name">
-                        {formatSymbol(g.name)}
-                        {g.count > 1 && <span className="tone-count">×{g.count}</span>}
-                      </span>
-                      <span className="tone-degree">{g.degree ? formatSymbol(g.degree) : "\u00a0"}</span>
-                    </div>
-                  ))
-                ) : (
-                  <p className="empty">No notes held</p>
-                )}
+          {lookupOpen ? (
+            <ChordLookup
+              symbolStyle={settings.symbolStyle}
+              identifyOptions={options}
+              hasSound={settings.sound !== ""}
+              onSelect={setLookup}
+              onClose={() => toggleLookup(false)}
+            />
+          ) : (
+            <section className={`panel inspector${dim ? " is-dim" : ""}`} aria-label="Chord notes and staff">
+              <div className="inspector-notes">
+                <div className="tones">
+                  {groups.length ? (
+                    groups.map((g) => (
+                      <div key={g.id} className={`tone${g.pitchClass === rootPc ? " is-root" : ""}`}>
+                        <span className="tone-name">
+                          {formatSymbol(g.name)}
+                          {g.count > 1 && <span className="tone-count">×{g.count}</span>}
+                        </span>
+                        <span className="tone-degree">{g.degree ? formatSymbol(g.degree) : "\u00a0"}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="empty">No notes held</p>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="inspector-staff">
-              <GrandStaff notes={readingNotes} rootPc={rootPc} dim={false} />
-            </div>
-          </section>
+              <div className="inspector-staff">
+                <GrandStaff notes={readingNotes} rootPc={rootPc} dim={false} />
+              </div>
+            </section>
+          )}
         </main>
 
         <footer className="deck panel">

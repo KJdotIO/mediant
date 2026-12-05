@@ -294,6 +294,20 @@ p {
 
 /* Settings & Focus triggers */
 
+.button.chords-button {
+  height: 34px;
+  padding: 0 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--highlight), 0 0 0 1px var(--line);
+}
+
+.button.chords-button[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--root);
+  box-shadow: var(--highlight), 0 0 0 1px rgb(255 143 63 / 0.35);
+}
+
 .button.focus-button {
   display: inline-grid;
   place-items: center;
@@ -383,7 +397,8 @@ p {
   view-transition-name: history;
 }
 
-.inspector {
+.inspector,
+.lookup {
   view-transition-name: inspector;
 }
 
@@ -435,6 +450,7 @@ p {
 
 .app[data-focus="true"] .bar,
 .app[data-focus="true"] .inspector,
+.app[data-focus="true"] .lookup,
 .app[data-focus="true"] .deck-row {
   display: none;
 }
@@ -820,12 +836,29 @@ label.setting-row {
   transform: rotate(180deg);
 }
 
+.daw-card-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+
+.daw-card-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
 .daw-card-body {
-  padding: 0 14px 14px;
+  min-height: 0;
+  overflow: hidden;
   display: grid;
   gap: 10px;
+  padding: 0 14px;
+}
+
+.daw-card-collapse[data-open="true"] .daw-card-body {
+  padding: 12px 14px 14px;
   border-top: 1px solid var(--line);
-  padding-top: 12px;
 }
 
 .daw-cmd {
@@ -2349,11 +2382,27 @@ label.setting-row {
   }
 
   .menu-trigger:hover,
+  .chords-button:hover,
   .focus-button:hover,
   .settings-button:hover {
     background: var(--raised);
     color: var(--text);
     box-shadow: var(--highlight), 0 0 0 1px var(--line-strong);
+  }
+
+  .lookup-root-btn:hover:not([aria-pressed="true"]),
+  .lookup-quality-btn:hover:not([aria-pressed="true"]),
+  .lookup-inv-btn:hover:not([aria-pressed="true"]),
+  .lookup-key-btn:hover:not([aria-pressed="true"]),
+  .lookup-borrowed-btn:hover:not([aria-pressed="true"]),
+  .lookup-style-btn:hover:not([aria-pressed="true"]),
+  .lookup-cat-btn:hover:not([aria-selected="true"]) {
+    color: var(--text);
+    background: rgb(255 255 255 / 0.06);
+  }
+
+  .lookup-root-btn.is-out-of-key:hover {
+    opacity: 0.9;
   }
 
   .focus-exit:hover {
@@ -2661,6 +2710,449 @@ button:focus-visible {
 .keyboard,
 .inspector {
   transition: opacity 140ms var(--ease-out);
+}
+
+/* Chord Lookup Panel (Right-hand Inspector footprint) */
+
+.lookup {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lookup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lookup-search {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101010;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms var(--ease-out);
+}
+
+.lookup-search::placeholder {
+  color: var(--faint);
+}
+
+.lookup-search:focus {
+  border-color: var(--line-strong);
+}
+
+.lookup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.lookup-roots {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.lookup-root-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.lookup-root-btn.is-out-of-key {
+  opacity: 0.42;
+  color: var(--muted);
+}
+
+.lookup-root-btn[aria-pressed="true"] {
+  opacity: 1;
+  background: var(--root);
+  box-shadow: none;
+  color: var(--on-light);
+}
+
+.lookup-mode {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 9px;
+  background: #101010;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lookup-key-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lookup-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.lookup-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--faint);
+}
+
+.lookup-style-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: #101010;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lookup-style-btn {
+  height: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+.lookup-style-btn[aria-pressed="true"] {
+  background: var(--raised-hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lookup-key-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.lookup-key-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), box-shadow 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.lookup-key-roman {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lookup-key-symbol {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.lookup-key-btn[aria-pressed="true"],
+.lookup-borrowed-btn[aria-pressed="true"] {
+  background: var(--root-fill);
+  box-shadow: inset 0 0 0 1px rgb(255 143 63 / 0.45);
+  color: var(--root);
+}
+
+.lookup-key-btn[aria-pressed="true"] .lookup-key-roman,
+.lookup-borrowed-btn[aria-pressed="true"] .lookup-key-roman {
+  color: var(--root);
+}
+
+.lookup-borrowed-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.lookup-borrowed-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), box-shadow 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.lookup-borrowed-btn .lookup-key-roman {
+  font-size: 10px;
+  line-height: 1.1;
+}
+
+.lookup-borrowed-btn .lookup-key-symbol {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.lookup-cats {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 9px;
+  background: #101010;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lookup-cats-thumb {
+  position: absolute;
+  z-index: -1;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--count));
+  transform: translateX(calc(var(--index) * 100%));
+  border-radius: 6px;
+  background: var(--raised-hover);
+  box-shadow: var(--highlight), 0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lookup-cats-thumb {
+    transition: transform 200ms var(--ease-out);
+  }
+}
+
+.lookup-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms var(--ease-out);
+}
+
+.lookup-cat-btn[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Smooth cohesive UI micro-animations (never on live MIDI note-on/off) */
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-tab-panel,
+  .lookup-qualities,
+  .lookup-key-view {
+    animation: panel-settle 180ms var(--ease-out) both;
+  }
+
+  .deck-row.is-playback {
+    animation: bar-settle 200ms var(--ease-out) both;
+  }
+
+  .history-item.is-latest {
+    animation: tape-in 180ms var(--ease-out) both;
+  }
+
+  .takes-preview-canvas {
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .lookup-root-btn:active,
+  .lookup-quality-btn:active,
+  .lookup-inv-btn:active,
+  .lookup-key-btn:active,
+  .lookup-borrowed-btn:active,
+  .takes-layer-chip:active {
+    transform: scale(0.96);
+  }
+}
+
+@keyframes panel-settle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes bar-settle {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes tape-in {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+}
+
+.lookup-qualities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.lookup-quality-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.lookup-quality-btn.is-in-key {
+  color: var(--text);
+}
+
+.lookup-quality-btn.is-in-key::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--root);
+  opacity: 0.85;
+}
+
+.lookup-quality-btn[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.11);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+}
+
+.lookup-voicings {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.lookup-voicing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lookup-voicing-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.lookup-inv-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.lookup-inv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.lookup-inv-btn[aria-pressed="true"] {
+  background: var(--root-fill);
+  box-shadow: inset 0 0 0 1px rgb(255 143 63 / 0.45);
+  color: var(--root);
+  font-weight: 600;
+}
+
+.lookup-spelling {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.lookup-spelling .tone {
+  min-width: 36px;
+  height: 46px;
 }
 
 /* Unified Right-Hand Inspector (Notes + Staff) */

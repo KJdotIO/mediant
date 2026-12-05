@@ -26,6 +26,8 @@ const GROUPS: ReadonlyArray<{ title: string; items: ReadonlyArray<{ keys: readon
   {
     title: "Interface",
     items: [
+      { keys: ["/"], label: "Open or close Chord lookup" },
+      { keys: ["←", "→"], label: "Step through inversions in Chord lookup" },
       { keys: ["Shift", "F"], label: "Toggle Focus mode" },
       { keys: ["?"], label: "Show or hide keyboard shortcuts" },
     ],

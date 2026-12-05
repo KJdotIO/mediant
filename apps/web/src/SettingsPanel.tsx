@@ -212,7 +212,8 @@ export function SettingsPanel({ open, onClose, settings, update, midiInputs, onO
           </div>
 
           <div className="settings-scroll" role="tabpanel">
-            {tab === "display" && (
+            <div key={tab} className="settings-tab-panel">
+              {tab === "display" && (
               <div className="settings-list">
                 <SettingRow
                   title="Chord symbols"
@@ -333,6 +334,7 @@ export function SettingsPanel({ open, onClose, settings, update, midiInputs, onO
                 />
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>

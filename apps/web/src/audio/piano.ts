@@ -186,6 +186,20 @@ export function muteLivePiano(on: boolean) {
   if (on) piano?.handle({ type: "clear" });
 }
 
+/** Plays a brief, softly rolled chord preview through the loaded piano without touching NoteTracker. */
+export function auditionChord(notes: readonly number[]) {
+  if (muted || !piano || !notes.length) return;
+  const ctx = audioContext();
+  if (ctx.state === "suspended") void ctx.resume();
+  const base = ctx.currentTime + 0.01;
+  piano.handle({ type: "clear" }, base);
+  notes.forEach((note, i) => {
+    const start = base + i * 0.022;
+    piano!.handle({ type: "on", note, velocity: 82 }, start);
+    piano!.handle({ type: "off", note }, base + 1.15);
+  });
+}
+
 export type SoundState = { state: "off" } | { state: "loading"; progress: number } | { state: "ready" } | { state: "error" };
 
 /** Loads the chosen sound and plays it from the tracker's note events. */
