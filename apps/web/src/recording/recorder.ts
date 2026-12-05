@@ -60,6 +60,13 @@ async function alignAudio(blob: Blob, events: TakeEvent[], audioStart: number, s
   return { offset: audioStart - (found?.lag ?? 0) - shift, aligned: !!found, source };
 }
 
+/** Aligns an attached DAW bounce (.wav, .mp3, .m4a) to a saved take's MIDI events. */
+export async function alignAttachedAudio(file: Blob, events: TakeEvent[], source: string): Promise<TakeAudio> {
+  const buffer = await audioContext().decodeAudioData(await file.arrayBuffer());
+  const found = findLag(mono(buffer), buffer.sampleRate, onsetTimes(events));
+  return { offset: -(found?.lag ?? 0), aligned: !!found, source };
+}
+
 /** Silently sets the live tracker to the exact sounding state of `take` at timestamp `t` (seconds). */
 function syncTrackerAt(tracker: NoteTracker, take: Take, t: number, muteAfter: boolean): number {
   const cursor = new TakeCursor(take.events);

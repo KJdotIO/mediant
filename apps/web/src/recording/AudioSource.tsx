@@ -3,7 +3,7 @@ import { Meter } from "../audio/Meter.tsx";
 import { MenuSelect, type SelectGroup } from "../MenuSelect.tsx";
 import { SettingRow, SettingSwitch } from "../SettingsPanel.tsx";
 import type { Settings } from "../settings.ts";
-import { useAudioInputs, useInputLevel } from "./audioInput.ts";
+import { SYSTEM_AUDIO_ID, useAudioInputs, useInputLevel, useSystemAudio } from "./audioInput.ts";
 
 interface Props {
   settings: Settings;
@@ -14,17 +14,19 @@ interface Props {
 
 const BREW_CMD = "brew install --cask blackhole-2ch";
 
-/** Picks the audio input that takes record, with an inline Mac DAW routing guide. */
+/** Picks how takes capture DAW audio: one-click Mac System Audio, or a hardware/BlackHole input. */
 export function AudioSource({ settings, update, active }: Props) {
   const { inputs, named, allow } = useAudioInputs();
-  const known = inputs.some((input) => input.deviceId === settings.audioInput);
+  const system = useSystemAudio();
+  const isSystem = settings.audioInput === SYSTEM_AUDIO_ID;
+  const known = isSystem ? system.connected : inputs.some((input) => input.deviceId === settings.audioInput);
   const level = useInputLevel(settings.audioInput, active && known);
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const groups = useMemo<SelectGroup[]>(() => {
     const options = [{ value: "", label: "Notes only" }];
-    if (!known && settings.audioInput) {
+    if (!isSystem && !known && settings.audioInput) {
       options.push({
         value: settings.audioInput,
         label: `${settings.audioLabel || "Saved input"}${named ? " (not connected)" : ""}`,
@@ -32,7 +34,17 @@ export function AudioSource({ settings, update, active }: Props) {
     }
     for (const input of inputs) options.push({ value: input.deviceId, label: input.label });
     return [{ options }];
-  }, [inputs, known, named, settings.audioInput, settings.audioLabel]);
+  }, [inputs, isSystem, known, named, settings.audioInput, settings.audioLabel]);
+
+  const toggleSystem = async () => {
+    if (system.connected && isSystem) {
+      system.disconnect();
+      update({ audioInput: "", audioLabel: "" });
+      return;
+    }
+    const ok = await system.connect();
+    if (ok) update({ audioInput: SYSTEM_AUDIO_ID, audioLabel: "System audio" });
+  };
 
   const copyCommand = async () => {
     try {
@@ -47,16 +59,32 @@ export function AudioSource({ settings, update, active }: Props) {
   return (
     <>
       <SettingRow
-        title="Record sound from"
-        description="Capture audio from Logic, Ableton, or an interface alongside your MIDI notes."
+        title="Mac system audio"
+        description="Record Logic, FL Studio, or any app directly with no driver. Captures all system audio — mute notifications and other tabs while recording."
+      >
+        <button
+          type="button"
+          className={`button${system.connected && isSystem ? " is-armed" : ""}`}
+          onClick={() => void toggleSystem()}
+        >
+          {system.connected && isSystem ? "Disconnect" : "Connect"}
+        </button>
+      </SettingRow>
+
+      {system.error && <p className="audio-inline-error">{system.error}</p>}
+
+      <SettingRow
+        title="Audio input device"
+        description="Or record from an interface loopback or BlackHole without a browser share prompt."
       >
         <div className="audio-source-controls">
           <MenuSelect
-            ariaLabel="Record sound from"
-            value={settings.audioInput}
+            ariaLabel="Audio input device"
+            value={isSystem ? "" : settings.audioInput}
             groups={groups}
             compact
             onChange={(deviceId) => {
+              if (deviceId && system.connected) system.disconnect();
               const input = inputs.find((i) => i.deviceId === deviceId);
               update({ audioInput: input?.deviceId ?? "", audioLabel: input?.label ?? "" });
             }}
@@ -92,8 +120,8 @@ export function AudioSource({ settings, update, active }: Props) {
           onClick={() => setGuideOpen((o) => !o)}
         >
           <div className="daw-card-head">
-            <span className="daw-card-title">How to record your DAW on Mac</span>
-            <span className="daw-card-sub">Route Logic or Ableton into Mediant using BlackHole 2ch</span>
+            <span className="daw-card-title">Alternative: isolate your DAW with BlackHole 2ch</span>
+            <span className="daw-card-sub">Route Logic or FL Studio without capturing system notifications</span>
           </div>
           <svg className="daw-chevron" viewBox="0 0 10 6" aria-hidden="true">
             <path d="M1 1.25 5 4.75 9 1.25" />
