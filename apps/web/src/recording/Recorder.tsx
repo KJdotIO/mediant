@@ -7,9 +7,10 @@ import { Segmented } from "../Segmented.tsx";
 import type { Settings } from "../settings.ts";
 import type { VideoLayout } from "./frame.ts";
 import { SYSTEM_AUDIO_ID, useInputLevel, useSystemAudio } from "./audioInput.ts";
+import { parseMidiFile } from "./midiImport.ts";
 import { alignAttachedAudio, useRecorder, type PlaybackRate } from "./recorder.ts";
 import { loadAudio, saveAudio, useTakes } from "./store.ts";
-import { fileStem, takeLabel, type Take } from "./take.ts";
+import { fileStem, sliceTake, takeLabel, type Take } from "./take.ts";
 import { download } from "./files.ts";
 import { TakesModal, type ExportJob, type VideoExportChoices } from "./TakesModal.tsx";
 
@@ -20,6 +21,7 @@ const SILENCE_GRACE_MS = 600;
 const UNDO_MS = 6000;
 
 const LAYOUT_NAMES: Record<VideoLayout, string> = { landscape: "16:9", portrait: "9:16" };
+const isMidiFile = (file: File) => /\.(midi?|smf)$/i.test(file.name) || file.type === "audio/midi" || file.type === "audio/x-midi";
 
 interface Props {
   tracker: NoteTracker;
@@ -31,12 +33,14 @@ interface Props {
 }
 
 /**
- * Owns recording, the centered Takes Library modal, and the live Stage Playback Transport bar.
- * When a take is playing or paused, the deck row transforms into a full-width scrubbable transport.
+ * Owns recording, MIDI import, the centered Takes Library modal, and the live Stage Playback
+ * Transport bar (with pause, scrubbing, A/B looping, and playback speed).
  */
 export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props) {
   const { takes, add, save, remove } = useTakes();
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectTakeId, setSelectTakeId] = useState<string>();
+  const [windowDrop, setWindowDrop] = useState(false);
   const [note, setNote] = useState("");
   const [lastId, setLastId] = useState<string>();
   const [job, setJob] = useState<ExportJob>();
@@ -81,6 +85,58 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
   const busy = state.state === "counting" || state.state === "recording";
   const playback = state.state === "playing" ? state : undefined;
   const playingTake = playback ? takes.find((t) => t.id === playback.takeId) : undefined;
+
+  const importMidi = async (file: File): Promise<string | undefined> => {
+    const buffer = await file.arrayBuffer();
+    const take = parseMidiFile(buffer, { filename: file.name, number: nextNumber });
+    add(take);
+    setNote(`Imported ${takeLabel(take)}`);
+    return take.id;
+  };
+
+  // Drag-and-drop any .mid file anywhere on the window to import it as a take.
+  useEffect(() => {
+    let depth = 0;
+    const onEnter = (e: DragEvent) => {
+      if (modalOpen || !e.dataTransfer?.types.includes("Files")) return;
+      depth++;
+      setWindowDrop(true);
+    };
+    const onOver = (e: DragEvent) => {
+      if (modalOpen || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+    };
+    const onLeave = () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setWindowDrop(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (modalOpen) return;
+      depth = 0;
+      setWindowDrop(false);
+      const file = e.dataTransfer?.files[0];
+      if (!file || !isMidiFile(file)) return;
+      e.preventDefault();
+      void importMidi(file)
+        .then((id) => {
+          if (id) {
+            setSelectTakeId(id);
+            setModalOpen(true);
+          }
+        })
+        .catch((err) => setNote(err instanceof Error ? err.message : "Couldn't import MIDI file"));
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  });
 
   const requestDelete = (take: Take) => {
     if (playback?.takeId === take.id) void recorder.stop();
@@ -127,19 +183,42 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
     recorder.record();
   };
 
-  // Keyboard shortcuts: R records/stops; Space toggles Play/Pause when a take is loaded on stage.
+  const toggleLoop = () => {
+    if (!playback) return;
+    if (playback.loop) {
+      recorder.setLoop(null);
+      return;
+    }
+    const start = playback.position >= playback.duration - 1 ? 0 : playback.position;
+    const end = Math.min(playback.duration, start + Math.min(16, Math.max(4, playback.duration * 0.25)));
+    recorder.setLoop([start, end]);
+  };
+
+  // Keyboard shortcuts: R records/stops; Space plays/pauses; L toggles loop; [ / ] stamp loop In / Out.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target instanceof HTMLElement && event.target.closest("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
       if (modalOpen) return;
-      if (event.key.toLowerCase() === "r") {
+      const lower = event.key.toLowerCase();
+      if (lower === "r") {
         event.preventDefault();
         toggleRecord();
-      } else if (event.key === " " && playback) {
+      } else if (playback && event.key === " ") {
         event.preventDefault();
         if (playback.paused) recorder.resume();
         else recorder.pause();
+      } else if (playback && lower === "l") {
+        event.preventDefault();
+        toggleLoop();
+      } else if (playback && event.key === "[") {
+        event.preventDefault();
+        const end = playback.loop ? Math.max(playback.loop[1], playback.position + 0.5) : playback.duration;
+        recorder.setLoop([playback.position, Math.min(playback.duration, end)]);
+      } else if (playback && event.key === "]") {
+        event.preventDefault();
+        const start = playback.loop ? Math.min(playback.loop[0], Math.max(0, playback.position - 0.5)) : 0;
+        recorder.setLoop([start, Math.max(start + 0.5, playback.position)]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -152,7 +231,8 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
     try {
       const sound: SoundId = settings.sound || "felt";
       const { exportVideo } = await import("./video.ts");
-      const { blob, extension } = await exportVideo(take, choices.layout, {
+      const target = choices.clip ? sliceTake(take, choices.clip[0], choices.clip[1]) : take;
+      const { blob, extension } = await exportVideo(target, choices.layout, {
         sound,
         recording: await recordingOf(take),
         middleC: settings.middleC,
@@ -221,6 +301,12 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
 
   return (
     <>
+      {windowDrop && (
+        <div className="window-drop" aria-hidden="true">
+          <div className="window-drop-card">Drop MIDI file to import as a take</div>
+        </div>
+      )}
+
       {playback && playingTake ? (
         <div className="deck-row is-playback">
           <div className="playback-left">
@@ -246,7 +332,10 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
               type="button"
               className="playback-title"
               title="Open Takes library"
-              onClick={() => setModalOpen(true)}
+              onClick={() => {
+                setSelectTakeId(playingTake.id);
+                setModalOpen(true);
+              }}
             >
               {takeLabel(playingTake)}
             </button>
@@ -254,21 +343,73 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
 
           <div className="playback-scrub">
             <span className="playback-time">{clock(playback.position)}</span>
-            <input
-              type="range"
-              className="slider playback-slider"
-              aria-label="Seek take"
-              min={0}
-              max={playback.duration}
-              step={0.05}
-              value={playback.position}
-              style={{ "--fill": `${playback.duration > 0 ? (playback.position / playback.duration) * 100 : 0}%` } as CSSProperties}
-              onChange={(e) => recorder.seek(Number(e.target.value))}
-            />
+            <div className="playback-track-wrap">
+              {playback.loop && (
+                <div
+                  className="playback-loop-band"
+                  style={
+                    {
+                      "--start": `${(playback.loop[0] / playback.duration) * 100}%`,
+                      "--end": `${(playback.loop[1] / playback.duration) * 100}%`,
+                    } as CSSProperties
+                  }
+                />
+              )}
+              <input
+                type="range"
+                className="slider playback-slider"
+                aria-label="Seek take"
+                min={0}
+                max={playback.duration}
+                step={0.05}
+                value={playback.position}
+                style={{ "--fill": `${playback.duration > 0 ? (playback.position / playback.duration) * 100 : 0}%` } as CSSProperties}
+                onChange={(e) => recorder.seek(Number(e.target.value))}
+              />
+              {playback.loop && (
+                <>
+                  <input
+                    type="range"
+                    className="loop-handle is-in"
+                    aria-label="Loop start"
+                    min={0}
+                    max={playback.duration}
+                    step={0.1}
+                    value={playback.loop[0]}
+                    onChange={(e) => {
+                      const v = Math.min(Number(e.target.value), playback.loop![1] - 0.5);
+                      recorder.setLoop([Math.max(0, v), playback.loop![1]]);
+                    }}
+                  />
+                  <input
+                    type="range"
+                    className="loop-handle is-out"
+                    aria-label="Loop end"
+                    min={0}
+                    max={playback.duration}
+                    step={0.1}
+                    value={playback.loop[1]}
+                    onChange={(e) => {
+                      const v = Math.max(Number(e.target.value), playback.loop![0] + 0.5);
+                      recorder.setLoop([playback.loop![0], Math.min(playback.duration, v)]);
+                    }}
+                  />
+                </>
+              )}
+            </div>
             <span className="playback-time is-total">{clock(playback.duration)}</span>
           </div>
 
           <div className="playback-right">
+            <button
+              type="button"
+              className={`button playback-loop-btn${playback.loop ? " is-active" : ""}`}
+              aria-pressed={!!playback.loop}
+              title={playback.loop ? "Clear loop (L) · [ / ] adjust In / Out" : "Loop phrase (L)"}
+              onClick={toggleLoop}
+            >
+              Loop
+            </button>
             <Segmented
               label="Playback speed"
               value={String(playback.rate)}
@@ -330,10 +471,15 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
 
       <TakesModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setSelectTakeId(undefined);
+        }}
         takes={visibleTakes}
         settings={settings}
         playingTakeId={playback?.takeId}
+        activeLoop={playback?.loop}
+        initialSelectId={selectTakeId}
         busy={busy}
         job={job}
         audioProblem={audioProblem}
@@ -348,6 +494,7 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
         onExportVideo={(take, choices) => void exportTake(take, choices)}
         onAttachAudio={attachAudio}
         onRemoveAudio={removeAudio}
+        onImportMidi={importMidi}
       />
     </>
   );

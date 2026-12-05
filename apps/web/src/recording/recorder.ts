@@ -15,7 +15,15 @@ export type RecorderState =
   /** Whole seconds, as the clock shows them. */
   | { state: "recording"; seconds: number }
   | { state: "saving" }
-  | { state: "playing"; takeId: string; position: number; duration: number; paused: boolean; rate: PlaybackRate };
+  | {
+      state: "playing";
+      takeId: string;
+      position: number;
+      duration: number;
+      paused: boolean;
+      rate: PlaybackRate;
+      loop: readonly [number, number] | null;
+    };
 
 interface Options {
   leadIn: number;
@@ -36,6 +44,18 @@ const now = () => performance.now();
 
 /** Whether two states show the same thing, so the UI only redraws when something visible changes. */
 function sameState(a: RecorderState, b: RecorderState): boolean {
+  if (a.state !== b.state) return false;
+  if (a.state === "playing" && b.state === "playing") {
+    return (
+      a.takeId === b.takeId &&
+      a.position === b.position &&
+      a.duration === b.duration &&
+      a.paused === b.paused &&
+      a.rate === b.rate &&
+      a.loop?.[0] === b.loop?.[0] &&
+      a.loop?.[1] === b.loop?.[1]
+    );
+  }
   const from: Record<string, unknown> = a;
   return Object.entries(b).every(([key, value]) => from[key] === value);
 }
@@ -91,6 +111,7 @@ interface PlaybackController {
   resume: () => void;
   seek: (t: number) => void;
   setRate: (rate: PlaybackRate) => void;
+  setLoop: (range: readonly [number, number] | null) => void;
   stop: () => void;
 }
 
@@ -186,6 +207,7 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
 
       let paused = false;
       let rate: PlaybackRate = 1;
+      let loop: readonly [number, number] | null = null;
       let basePos = 0;
       let startedAt = now();
       let index = 0;
@@ -235,16 +257,25 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
           duration: take.duration,
           paused,
           rate,
+          loop,
         });
       };
 
       const tick = () => {
         if (stopped || paused) return;
         const t = currentPos();
+        if (loop && t >= loop[1]) {
+          startFrom(loop[0]);
+          return;
+        }
         while (index < take.events.length && take.events[index]!.t <= t) {
           applyEvent(tracker, take.events[index++]!);
         }
         if (t >= take.duration) {
+          if (loop) {
+            startFrom(loop[0]);
+            return;
+          }
           paused = true;
           basePos = take.duration;
           stopAudio();
@@ -278,7 +309,9 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
         },
         resume: () => {
           if (stopped || !paused) return;
-          startFrom(basePos >= take.duration - 0.05 ? 0 : basePos);
+          const restartAt = loop ? loop[0] : 0;
+          const endAt = loop ? loop[1] : take.duration;
+          startFrom(basePos >= endAt - 0.05 || (loop && basePos < loop[0]) ? restartAt : basePos);
         },
         seek: (target: number) => {
           if (stopped) return;
@@ -302,6 +335,23 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
             startFrom(pos);
           }
         },
+        setLoop: (range: readonly [number, number] | null) => {
+          if (stopped) return;
+          if (!range) {
+            loop = null;
+            emit(currentPos());
+            return;
+          }
+          const lo = Math.max(0, Math.min(range[0], take.duration - 0.25));
+          const hi = Math.max(lo + 0.25, Math.min(range[1], take.duration));
+          loop = [Math.round(lo * 20) / 20, Math.round(hi * 20) / 20];
+          const pos = currentPos();
+          if (!paused && (pos < loop[0] || pos >= loop[1])) {
+            startFrom(loop[0]);
+          } else {
+            emit(pos);
+          }
+        },
         stop: () => {
           stopped = true;
           clearTimeout(timer);
@@ -321,8 +371,9 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
   const resume = useCallback(() => session.current?.playback?.resume(), []);
   const seek = useCallback((t: number) => session.current?.playback?.seek(t), []);
   const setRate = useCallback((r: PlaybackRate) => session.current?.playback?.setRate(r), []);
+  const setLoop = useCallback((range: readonly [number, number] | null) => session.current?.playback?.setLoop(range), []);
 
   useEffect(() => () => void session.current?.stop(), []);
 
-  return { state, record, stop: end, play, pause, resume, seek, setRate, inputAnalyser };
+  return { state, record, stop: end, play, pause, resume, seek, setRate, setLoop, inputAnalyser };
 }

@@ -24,6 +24,7 @@ import { NoteTracker, useComputerKeys, useMidi, type MidiStatus } from "./notes.
 import { KEY_OPTIONS, parseKey, useSettings } from "./settings.ts";
 import { Recorder } from "./recording/Recorder.tsx";
 import { SettingsPanel } from "./SettingsPanel.tsx";
+import { ShortcutsModal } from "./ShortcutsModal.tsx";
 import { GrandStaff } from "./Staff.tsx";
 import { Tempo } from "./Tempo.tsx";
 import { useWakeLock } from "./wakeLock.ts";
@@ -88,6 +89,7 @@ export function App() {
   const octave = useComputerKeys(tracker);
   useWakeLock(tracker);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focus, setFocus] = useState(false);
   const toggleFocus = useCallback((next: boolean | ((current: boolean) => boolean)) => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -114,20 +116,26 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input:not([type=checkbox]):not([type=range]), select, textarea")) return;
-      if (event.key === "Escape" && focus && !settingsOpen && !document.querySelector(":popover-open")) {
+      if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+        if (settingsOpen) return;
+        event.preventDefault();
+        setShortcutsOpen((o) => !o);
+        return;
+      }
+      if (event.key === "Escape" && focus && !settingsOpen && !shortcutsOpen && !document.querySelector(":popover-open")) {
         event.preventDefault();
         toggleFocus(false);
         return;
       }
       if (event.shiftKey && event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
-        if (settingsOpen) return;
+        if (settingsOpen || shortcutsOpen) return;
         event.preventDefault();
         toggleFocus((f) => !f);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focus, settingsOpen, toggleFocus]);
+  }, [focus, settingsOpen, shortcutsOpen, toggleFocus]);
 
   const live = useMemo(() => identify(harmony, options), [harmony, options]);
   // The chord to hold is worked out in the same render as the release. Waiting for an effect
@@ -398,7 +406,12 @@ export function App() {
         settings={settings}
         update={update}
         midiInputs={midi.state === "ready" ? midi.inputs : NO_INPUTS}
+        onOpenShortcuts={() => {
+          setSettingsOpen(false);
+          setShortcutsOpen(true);
+        }}
       />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

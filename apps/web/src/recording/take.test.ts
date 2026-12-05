@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chordChanges, fileStem, fitTitle, TakeCursor, takeLabel, toMidiFile, trimTake, type TakeEvent } from "./take.ts";
+import { parseMidiFile } from "./midiImport.ts";
+import { chordChanges, fileStem, fitTitle, sliceTake, TakeCursor, takeLabel, toMidiFile, trimTake, type Take, type TakeEvent } from "./take.ts";
 
 const on = (t: number, note: number, velocity = 90): TakeEvent => ({ t, type: "on", note, velocity });
 const off = (t: number, note: number): TakeEvent => ({ t, type: "off", note });
@@ -193,5 +194,54 @@ describe("toMidiFile", () => {
     const trackName = (bytes: Uint8Array) => new TextDecoder().decode(new Uint8Array(readMidi(bytes).events.find((e) => e.status === 0xff03)!.data));
     expect(trackName(toMidiFile(take))).toBe("Mediant take 3");
     expect(trackName(toMidiFile({ ...take, name: "Peace Piece" }))).toBe("Peace Piece");
+  });
+});
+
+describe("sliceTake", () => {
+  const full: Take = {
+    id: "t1",
+    number: 1,
+    createdAt: 0,
+    duration: 10,
+    bpm: 120,
+    beats: 4,
+    key: "C major",
+    audio: { offset: 0.2, aligned: true, source: "Logic" },
+    events: [on(1, 60), on(1, 64), off(4, 60), off(4, 64), on(5, 67), off(8, 67)],
+  };
+
+  it("carries notes sounding at the slice start and shifts event times and audio offset", () => {
+    const cut = sliceTake(full, 2, 6);
+    expect(cut.duration).toBe(4);
+    expect(cut.audio?.offset).toBeCloseTo(-1.8);
+    const cursor = new TakeCursor(cut.events);
+    expect(cursor.notesAt(0.1)).toEqual([60, 64]);
+    expect(cursor.notesAt(2.5)).toEqual([]);
+    expect(cursor.notesAt(3.5)).toEqual([67]);
+  });
+});
+
+describe("parseMidiFile", () => {
+  it("round-trips a take written by toMidiFile", () => {
+    const bytes = toMidiFile({
+      number: 2,
+      name: "Autumn Leaves",
+      bpm: 120,
+      beats: 4,
+      duration: 4,
+      events: [pedal(0.5, true), on(1, 60, 96), on(1, 64, 88), off(2, 60), off(2, 64), pedal(3, false)],
+    });
+    const parsed = parseMidiFile(bytes, { filename: "Autumn Leaves.mid", number: 7 });
+    expect(parsed.name).toBe("Autumn Leaves");
+    expect(parsed.bpm).toBe(120);
+    expect(parsed.beats).toBe(4);
+    const cursor = new TakeCursor(parsed.events);
+    expect(cursor.notesAt(1.5)).toEqual([60, 64]);
+    expect(cursor.notesAt(2.5)).toEqual([60, 64]); // held by sustain pedal
+    expect(cursor.notesAt(3.1)).toEqual([]);
+  });
+
+  it("rejects non-MIDI data", () => {
+    expect(() => parseMidiFile(new Uint8Array([1, 2, 3, 4]), { number: 1 })).toThrow();
   });
 });

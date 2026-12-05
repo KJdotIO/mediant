@@ -1,10 +1,10 @@
 import { formatSymbol } from "@mediant/theory";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Segmented } from "../Segmented.tsx";
 import { parseKey, type Settings } from "../settings.ts";
 import { download, midiBlob } from "./files.ts";
 import { FrameRenderer, LAYOUTS, type VideoLayout } from "./frame.ts";
-import { chordChanges, fileStem, richestMoment, takeLabel, type Take } from "./take.ts";
+import { chordChanges, fileStem, richestMoment, sliceTake, takeLabel, type Take } from "./take.ts";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const plural = new Intl.PluralRules("en-GB");
@@ -17,6 +17,7 @@ export interface VideoExportChoices {
   showStaff: boolean;
   showKeys: boolean;
   mark: boolean;
+  clip?: readonly [number, number] | undefined;
 }
 
 interface Props {
@@ -25,6 +26,8 @@ interface Props {
   takes: Take[];
   settings: Settings;
   playingTakeId?: string | undefined;
+  activeLoop?: readonly [number, number] | null | undefined;
+  initialSelectId?: string | undefined;
   busy: boolean;
   job?: ExportJob | undefined;
   audioProblem: string;
@@ -36,7 +39,10 @@ interface Props {
   onExportVideo: (take: Take, choices: VideoExportChoices) => void;
   onAttachAudio: (take: Take, file: File) => Promise<void>;
   onRemoveAudio: (take: Take) => void;
+  onImportMidi: (file: File) => Promise<string | undefined>;
 }
+
+const isMidiFile = (file: File) => /\.(midi?|smf)$/i.test(file.name) || file.type === "audio/midi" || file.type === "audio/x-midi";
 
 /** Live canvas preview of a take's exported video frame, updated as you edit the title, layout, or layers. */
 function VideoPreview({
@@ -117,6 +123,8 @@ export function TakesModal({
   takes,
   settings,
   playingTakeId,
+  activeLoop,
+  initialSelectId,
   busy,
   job,
   audioProblem,
@@ -128,6 +136,7 @@ export function TakesModal({
   onExportVideo,
   onAttachAudio,
   onRemoveAudio,
+  onImportMidi,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string>();
   const [query, setQuery] = useState("");
@@ -136,17 +145,16 @@ export function TakesModal({
   const [showKeys, setShowKeys] = useState(true);
   const [showLogo, setShowLogo] = useState(settings.videoMark);
   const [titleDraft, setTitleDraft] = useState("");
+  const [clip, setClip] = useState<readonly [number, number]>([0, 0]);
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState("");
+  const [importError, setImportError] = useState("");
   const [dragging, setDragging] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const audioFileRef = useRef<HTMLInputElement>(null);
+  const midiFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setShowLogo(settings.videoMark), [settings.videoMark]);
-  const choices = useMemo<VideoExportChoices>(
-    () => ({ layout, showStaff, showKeys, mark: showLogo }),
-    [layout, showStaff, showKeys, showLogo],
-  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -160,9 +168,47 @@ export function TakesModal({
   );
 
   useEffect(() => {
-    if (selected) setTitleDraft(selected.name ?? "");
+    if (initialSelectId) setSelectedId(initialSelectId);
+  }, [initialSelectId]);
+
+  useEffect(() => {
+    if (selected) {
+      setTitleDraft(selected.name ?? "");
+      if (playingTakeId === selected.id && activeLoop) {
+        setClip(activeLoop);
+      } else {
+        setClip([0, selected.duration]);
+      }
+    }
     setAttachError("");
-  }, [selected?.id, selected?.name]);
+  }, [selected?.id, selected?.name, selected?.duration, playingTakeId, activeLoop]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (playingTakeId && !initialSelectId) setSelectedId(playingTakeId);
+    closeRef.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onClose, playingTakeId, initialSelectId]);
+
+  const isTrimmed = Boolean(selected && (clip[0] > 0.1 || clip[1] < selected.duration - 0.1));
+  const choices = useMemo<VideoExportChoices>(
+    () => ({
+      layout,
+      showStaff,
+      showKeys,
+      mark: showLogo,
+      ...(isTrimmed ? { clip } : {}),
+    }),
+    [layout, showStaff, showKeys, showLogo, isTrimmed, clip],
+  );
 
   const handleAudioFile = async (file: File) => {
     if (!selected) return;
@@ -177,20 +223,21 @@ export function TakesModal({
     }
   };
 
-  useEffect(() => {
-    if (!open) return;
-    if (playingTakeId) setSelectedId(playingTakeId);
-    closeRef.current?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose, playingTakeId]);
+  const handleMidiFile = async (file: File) => {
+    setImportError("");
+    try {
+      const id = await onImportMidi(file);
+      if (id) setSelectedId(id);
+    } catch (err) {
+      setImportError(err instanceof Error && err.message ? err.message : "Couldn't import that MIDI file.");
+    }
+  };
+
+  const handleDrop = (file: File | undefined) => {
+    if (!file) return;
+    if (isMidiFile(file)) void handleMidiFile(file);
+    else if (selected) void handleAudioFile(file);
+  };
 
   const commitTitle = () => {
     if (!selected) return;
@@ -202,6 +249,7 @@ export function TakesModal({
   const selectedJob = selected && job?.takeId === selected.id ? job : undefined;
   const selectedKey = selected ? parseKey(selected.key) : undefined;
   const selectedChords = useMemo(() => (selected ? chordChanges(selected.events) : 0), [selected]);
+  const clipDuration = Math.max(0.5, clip[1] - clip[0]);
 
   return (
     <>
@@ -211,16 +259,51 @@ export function TakesModal({
         role="dialog"
         aria-modal="true"
         aria-label="Takes library"
-        className="takes-modal"
+        className={`takes-modal${dragging ? " is-dragging" : ""}`}
         data-open={open}
         aria-hidden={!open}
         inert={!open}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          handleDrop(e.dataTransfer.files[0]);
+        }}
       >
         <div className="takes-sidebar">
           <div className="takes-sidebar-head">
-            <h2 className="settings-heading">Takes</h2>
-            <span className="takes-total">{takes.length}</span>
+            <div className="takes-sidebar-title">
+              <h2 className="settings-heading">Takes</h2>
+              <span className="takes-total">{takes.length}</span>
+            </div>
+            <button
+              type="button"
+              className="button button-subtle"
+              title="Import a .mid file as a take"
+              onClick={() => midiFileRef.current?.click()}
+            >
+              Import MIDI
+            </button>
+            <input
+              ref={midiFileRef}
+              type="file"
+              accept=".mid,.midi,audio/midi,audio/x-midi"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleMidiFile(file);
+              }}
+            />
           </div>
+
+          {importError && <p className="takes-warning">{importError}</p>}
 
           {takes.length >= 6 && (
             <div className="takes-search-wrap">
@@ -249,7 +332,7 @@ export function TakesModal({
           {filtered.length === 0 ? (
             <div className="takes-empty">
               <p className="takes-empty-title">{takes.length === 0 ? "No takes yet" : "No matching takes"}</p>
-              <p>{takes.length === 0 ? "Press Record or R to capture your playing." : "Try a different search."}</p>
+              <p>{takes.length === 0 ? "Press Record (R) or drop a .mid file here." : "Try a different search."}</p>
             </div>
           ) : (
             <ul className="takes-nav-list" role="listbox" aria-label="Recorded takes">
@@ -284,23 +367,7 @@ export function TakesModal({
           )}
         </div>
 
-        <div
-          className={`takes-detail${dragging ? " is-dragging" : ""}`}
-          onDragOver={(e) => {
-            if (!selected) return;
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            if (e.currentTarget === e.target) setDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            const file = e.dataTransfer.files[0];
-            if (file && selected) void handleAudioFile(file);
-          }}
-        >
+        <div className="takes-detail">
           <div className="takes-detail-head">
             {selected ? (
               <input
@@ -350,6 +417,7 @@ export function TakesModal({
                 <span>·</span>
                 <span>{dateFmt.format(selected.createdAt)}</span>
               </div>
+
               {selected.audio?.source ? (
                 <div className="takes-audio-row">
                   <span className="takes-meta-audio">{selected.audio.source}</span>
@@ -357,7 +425,7 @@ export function TakesModal({
                     type="button"
                     className="takes-audio-link"
                     disabled={attaching}
-                    onClick={() => fileRef.current?.click()}
+                    onClick={() => audioFileRef.current?.click()}
                   >
                     {attaching ? "Aligning…" : "Replace"}
                   </button>
@@ -376,7 +444,7 @@ export function TakesModal({
                     type="button"
                     className="takes-audio-link"
                     disabled={attaching}
-                    onClick={() => fileRef.current?.click()}
+                    onClick={() => audioFileRef.current?.click()}
                   >
                     {attaching ? "Aligning audio…" : "+ Attach bounced DAW audio (.wav, .mp3)"}
                   </button>
@@ -384,7 +452,7 @@ export function TakesModal({
               )}
               {attachError && <p className="audio-inline-error">{attachError}</p>}
               <input
-                ref={fileRef}
+                ref={audioFileRef}
                 type="file"
                 accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac"
                 hidden
@@ -431,6 +499,60 @@ export function TakesModal({
                   />
                 </div>
                 {open && <VideoPreview take={selected} titleDraft={titleDraft} choices={choices} settings={settings} />}
+
+                {selected.duration > 2 && (
+                  <div className="takes-clip-bar">
+                    <span className="label">Clip</span>
+                    <span className="takes-clip-time">{clock(clip[0])}</span>
+                    <div
+                      className="dual-range"
+                      style={
+                        {
+                          "--start": `${(clip[0] / selected.duration) * 100}%`,
+                          "--end": `${(clip[1] / selected.duration) * 100}%`,
+                        } as CSSProperties
+                      }
+                    >
+                      <div className="dual-range-track">
+                        <div className="dual-range-fill" />
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Clip start"
+                        min={0}
+                        max={selected.duration}
+                        step={0.5}
+                        value={clip[0]}
+                        onChange={(e) => {
+                          const v = Math.min(Number(e.target.value), clip[1] - 0.5);
+                          setClip([Math.max(0, v), clip[1]]);
+                        }}
+                      />
+                      <input
+                        type="range"
+                        aria-label="Clip end"
+                        min={0}
+                        max={selected.duration}
+                        step={0.5}
+                        value={clip[1]}
+                        onChange={(e) => {
+                          const v = Math.max(Number(e.target.value), clip[0] + 0.5);
+                          setClip([clip[0], Math.min(selected.duration, v)]);
+                        }}
+                      />
+                    </div>
+                    <span className="takes-clip-time">{clock(clip[1])}</span>
+                    {isTrimmed && (
+                      <button
+                        type="button"
+                        className="takes-audio-link"
+                        onClick={() => setClip([0, selected.duration])}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {selectedJob && (
@@ -473,11 +595,15 @@ export function TakesModal({
                   onClick={() => onExportVideo(selected, choices)}
                 >
                   Export {layout === "landscape" ? "16:9" : "9:16"}
+                  {isTrimmed ? ` (${clock(clipDuration)})` : ""}
                 </button>
                 <button
                   type="button"
                   className="button"
-                  onClick={() => download(midiBlob(selected), `${fileStem(selected)}.mid`)}
+                  onClick={() => {
+                    const target = isTrimmed ? sliceTake(selected, clip[0], clip[1]) : selected;
+                    download(midiBlob(target), `${fileStem(selected)}.mid`);
+                  }}
                 >
                   Export MIDI
                 </button>
@@ -496,7 +622,7 @@ export function TakesModal({
             </div>
           ) : (
             <div className="takes-detail-blank">
-              <p>Record a take with <strong>Record</strong> or <strong>R</strong> to inspect, scrub, and export it here.</p>
+              <p>Record a take with <strong>Record</strong> or <strong>R</strong>, or drop any <strong>.mid</strong> file to inspect and export it here.</p>
             </div>
           )}
         </div>
