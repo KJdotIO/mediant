@@ -34,6 +34,8 @@ interface Props {
   onRename: (take: Take, name: string) => void;
   onDelete: (take: Take) => void;
   onExportVideo: (take: Take, choices: VideoExportChoices) => void;
+  onAttachAudio: (take: Take, file: File) => Promise<void>;
+  onRemoveAudio: (take: Take) => void;
 }
 
 /** Live canvas preview of a take's exported video frame, updated as you edit the title, layout, or layers. */
@@ -124,6 +126,8 @@ export function TakesModal({
   onRename,
   onDelete,
   onExportVideo,
+  onAttachAudio,
+  onRemoveAudio,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string>();
   const [query, setQuery] = useState("");
@@ -132,7 +136,11 @@ export function TakesModal({
   const [showKeys, setShowKeys] = useState(true);
   const [showLogo, setShowLogo] = useState(settings.videoMark);
   const [titleDraft, setTitleDraft] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState("");
+  const [dragging, setDragging] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setShowLogo(settings.videoMark), [settings.videoMark]);
   const choices = useMemo<VideoExportChoices>(
@@ -153,7 +161,21 @@ export function TakesModal({
 
   useEffect(() => {
     if (selected) setTitleDraft(selected.name ?? "");
+    setAttachError("");
   }, [selected?.id, selected?.name]);
+
+  const handleAudioFile = async (file: File) => {
+    if (!selected) return;
+    setAttachError("");
+    setAttaching(true);
+    try {
+      await onAttachAudio(selected, file);
+    } catch (err) {
+      setAttachError(err instanceof Error && err.message ? err.message : "Couldn't decode that audio file.");
+    } finally {
+      setAttaching(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -262,7 +284,23 @@ export function TakesModal({
           )}
         </div>
 
-        <div className="takes-detail">
+        <div
+          className={`takes-detail${dragging ? " is-dragging" : ""}`}
+          onDragOver={(e) => {
+            if (!selected) return;
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const file = e.dataTransfer.files[0];
+            if (file && selected) void handleAudioFile(file);
+          }}
+        >
           <div className="takes-detail-head">
             {selected ? (
               <input
@@ -312,7 +350,50 @@ export function TakesModal({
                 <span>·</span>
                 <span>{dateFmt.format(selected.createdAt)}</span>
               </div>
-              {selected.audio?.source && <div className="takes-meta-audio">{selected.audio.source}</div>}
+              {selected.audio?.source ? (
+                <div className="takes-audio-row">
+                  <span className="takes-meta-audio">{selected.audio.source}</span>
+                  <button
+                    type="button"
+                    className="takes-audio-link"
+                    disabled={attaching}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    {attaching ? "Aligning…" : "Replace"}
+                  </button>
+                  <button
+                    type="button"
+                    className="takes-audio-link"
+                    disabled={attaching}
+                    onClick={() => onRemoveAudio(selected)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="takes-audio-row">
+                  <button
+                    type="button"
+                    className="takes-audio-link"
+                    disabled={attaching}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    {attaching ? "Aligning audio…" : "+ Attach bounced DAW audio (.wav, .mp3)"}
+                  </button>
+                </div>
+              )}
+              {attachError && <p className="audio-inline-error">{attachError}</p>}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void handleAudioFile(file);
+                }}
+              />
 
               <div className="takes-preview-section">
                 <div className="takes-preview-toolbar">

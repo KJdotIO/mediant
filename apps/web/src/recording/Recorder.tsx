@@ -6,8 +6,8 @@ import type { NoteTracker } from "../notes.ts";
 import { Segmented } from "../Segmented.tsx";
 import type { Settings } from "../settings.ts";
 import type { VideoLayout } from "./frame.ts";
-import { useInputLevel } from "./audioInput.ts";
-import { useRecorder, type PlaybackRate } from "./recorder.ts";
+import { SYSTEM_AUDIO_ID, useInputLevel, useSystemAudio } from "./audioInput.ts";
+import { alignAttachedAudio, useRecorder, type PlaybackRate } from "./recorder.ts";
 import { loadAudio, saveAudio, useTakes } from "./store.ts";
 import { fileStem, takeLabel, type Take } from "./take.ts";
 import { download } from "./files.ts";
@@ -173,7 +173,10 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
   };
 
   const { inputAnalyser } = recorder;
-  const idleLevel = useInputLevel(settings.audioInput, settings.monitorInput && state.state === "idle");
+  const system = useSystemAudio();
+  const isSystem = settings.audioInput === SYSTEM_AUDIO_ID;
+  const inputReady = Boolean(settings.audioInput && (!isSystem || system.connected));
+  const idleLevel = useInputLevel(settings.audioInput, settings.monitorInput && state.state === "idle" && inputReady);
   const level = busy ? inputAnalyser : idleLevel;
   const heard = useRef(false);
   const [silent, setSilent] = useState(false);
@@ -203,7 +206,18 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
             ? "Saving take"
             : note;
 
-  const showMeter = Boolean(settings.audioInput && (busy ? !silent : settings.monitorInput));
+  const showMeter = Boolean(inputReady && (busy ? !silent : settings.monitorInput));
+
+  const attachAudio = async (take: Take, file: File) => {
+    const meta = await alignAttachedAudio(file, take.events, file.name);
+    await saveAudio(take.id, file);
+    save({ ...take, audio: meta });
+  };
+
+  const removeAudio = (take: Take) => {
+    const { audio: _, ...rest } = take;
+    save(rest);
+  };
 
   return (
     <>
@@ -332,6 +346,8 @@ export function Recorder({ tracker, settings, statusSlot, trailingSlot }: Props)
         }}
         onDelete={requestDelete}
         onExportVideo={(take, choices) => void exportTake(take, choices)}
+        onAttachAudio={attachAudio}
+        onRemoveAudio={removeAudio}
       />
     </>
   );

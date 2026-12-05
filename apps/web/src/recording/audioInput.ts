@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { audioContext } from "../audio/context.ts";
+
+/** Sentinel deviceId for session-armed system audio captured via getDisplayMedia. */
+export const SYSTEM_AUDIO_ID = "__system__";
 
 export interface AudioInput {
   deviceId: string;
@@ -40,6 +43,79 @@ export function useAudioInputs() {
   return { inputs, named, allow };
 }
 
+/* Session-armed system audio (getDisplayMedia with systemAudio: "include"). */
+
+let systemRaw: MediaStream | null = null;
+let systemAudioOnly: MediaStream | null = null;
+const systemListeners = new Set<() => void>();
+const notifySystem = () => systemListeners.forEach((fn) => fn());
+const subscribeSystem = (fn: () => void) => {
+  systemListeners.add(fn);
+  return () => systemListeners.delete(fn);
+};
+const isSystemConnected = () => Boolean(systemAudioOnly && systemAudioOnly.getAudioTracks().some((t) => t.readyState === "live"));
+
+export function disconnectSystemAudio() {
+  if (systemRaw) {
+    for (const track of systemRaw.getTracks()) track.stop();
+  }
+  systemRaw = null;
+  systemAudioOnly = null;
+  notifySystem();
+}
+
+export async function connectSystemAudio(): Promise<void> {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    throw new Error("System audio capture isn't supported in this browser. Try Chrome or Edge.");
+  }
+  disconnectSystemAudio();
+  const options = {
+    video: true,
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+    systemAudio: "include",
+    suppressLocalAudioPlayback: false,
+  } as DisplayMediaStreamOptions;
+  const stream = await navigator.mediaDevices.getDisplayMedia(options);
+  const audioTracks = stream.getAudioTracks();
+  if (audioTracks.length === 0) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error('No audio was shared. Tick "Also share system audio" in the picker and try again.');
+  }
+  systemRaw = stream;
+  systemAudioOnly = new MediaStream(audioTracks);
+  for (const track of stream.getTracks()) {
+    track.addEventListener("ended", () => {
+      if (systemRaw === stream) disconnectSystemAudio();
+    });
+  }
+  notifySystem();
+}
+
+export function useSystemAudio() {
+  const connected = useSyncExternalStore(subscribeSystem, isSystemConnected);
+  const [error, setError] = useState("");
+  const connect = useCallback(async () => {
+    setError("");
+    try {
+      await connectSystemAudio();
+      return true;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "NotAllowedError") return false;
+      setError(err instanceof Error ? err.message : "Couldn't connect system audio.");
+      return false;
+    }
+  }, []);
+  const disconnect = useCallback(() => {
+    setError("");
+    disconnectSystemAudio();
+  }, []);
+  return { connected, error, connect, disconnect };
+}
+
 export interface Capture {
   /** When the first recorded sample was captured, as a performance.now() time. */
   started: Promise<number>;
@@ -56,6 +132,10 @@ const fakeInput = () => (import.meta.env.DEV ? (window as { mediantFakeInput?: M
  * are off, because they would change the sound of an instrument.
  */
 async function openInput(deviceId: string): Promise<MediaStream> {
+  if (deviceId === SYSTEM_AUDIO_ID) {
+    if (isSystemConnected() && systemAudioOnly) return systemAudioOnly;
+    throw new Error("System audio isn't connected.");
+  }
   return (
     fakeInput() ??
     navigator.mediaDevices.getUserMedia({
@@ -72,7 +152,8 @@ async function openInput(deviceId: string): Promise<MediaStream> {
 }
 
 const closeInput = (stream: MediaStream) => {
-  if (stream !== fakeInput()) for (const track of stream.getTracks()) track.stop();
+  if (stream === systemAudioOnly || stream === fakeInput()) return;
+  for (const track of stream.getTracks()) track.stop();
 };
 
 /** An analyser fed by the stream. It doesn't play the input, it only measures it. */
@@ -86,13 +167,15 @@ function analyse(stream: MediaStream): { analyser: AnalyserNode; disconnect: () 
 }
 
 /**
- * Listens to an input only to show its level, while Settings is open. macOS shows the orange
- * microphone dot while this runs, so it never stays on in the background.
+ * Listens to an input only to show its level. For system audio, reuses the armed session stream
+ * so the meter updates live as soon as you connect.
  */
 export function useInputLevel(deviceId: string, active: boolean): AnalyserNode | undefined {
   const [analyser, setAnalyser] = useState<AnalyserNode>();
+  const systemLive = useSyncExternalStore(subscribeSystem, isSystemConnected);
   useEffect(() => {
     if (!active || !deviceId) return;
+    if (deviceId === SYSTEM_AUDIO_ID && !systemLive) return;
     let cancelled = false;
     let cleanup = () => {};
     openInput(deviceId)
@@ -111,7 +194,7 @@ export function useInputLevel(deviceId: string, active: boolean): AnalyserNode |
       cleanup();
       setAnalyser(undefined);
     };
-  }, [deviceId, active]);
+  }, [deviceId, active, systemLive]);
   return analyser;
 }
 
