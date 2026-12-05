@@ -15,18 +15,19 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 
 /** If no sound arrives within this long of the first note, the input is probably not connected. */
 const SILENCE_GRACE_MS = 600;
+const UNDO_MS = 6000;
 
 const LAYOUT_NAMES: Record<VideoLayout, string> = { landscape: "16:9", portrait: "9:16" };
 
 const plural = new Intl.PluralRules("en-GB");
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
-/** "0:42, 1 chord, 14:32": length, chord count and the time it was recorded. */
+/** "0:42 · 1 chord · 14:32": length, chord count and the time it was recorded. */
 function takeMeta(take: Take): string {
   const chords = chordChanges(take.events);
   const noun = plural.select(chords) === "one" ? "chord" : "chords";
-  const sound = take.audio ? `, ${take.audio.source || "recorded sound"}` : "";
-  return `${clock(take.duration)}, ${chords} ${noun}, ${time.format(take.createdAt)}${sound}`;
+  const sound = take.audio ? ` · ${take.audio.source || "audio"}` : "";
+  return `${clock(take.duration)} · ${chords} ${noun} · ${time.format(take.createdAt)}${sound}`;
 }
 
 /** The take's name, edited in place. An empty name goes back to "Take 4". */
@@ -68,6 +69,42 @@ export function Recorder({ tracker, settings }: Props) {
   const [lastId, setLastId] = useState<string>();
   const [job, setJob] = useState<Job>();
   const [audioProblem, setAudioProblem] = useState("");
+  const [exportOpenId, setExportOpenId] = useState<string>();
+  const [pendingDelete, setPendingDelete] = useState<{ take: Take; timer: ReturnType<typeof setTimeout> }>();
+  const pendingRef = useRef(pendingDelete);
+  pendingRef.current = pendingDelete;
+
+  useEffect(() => {
+    return () => {
+      if (pendingRef.current) {
+        clearTimeout(pendingRef.current.timer);
+        remove(pendingRef.current.take.id);
+      }
+    };
+  }, [remove]);
+
+  const visibleTakes = pendingDelete ? takes.filter((t) => t.id !== pendingDelete.take.id) : takes;
+
+  const requestDelete = (take: Take) => {
+    if (pendingDelete) {
+      clearTimeout(pendingDelete.timer);
+      remove(pendingDelete.take.id);
+    }
+    const timer = setTimeout(() => {
+      remove(take.id);
+      setPendingDelete(undefined);
+    }, UNDO_MS);
+    setPendingDelete({ take, timer });
+    if (take.id === lastId) setLastId(undefined);
+    if (take.id === exportOpenId) setExportOpenId(undefined);
+  };
+
+  const undoDelete = () => {
+    if (!pendingDelete) return;
+    clearTimeout(pendingDelete.timer);
+    setPendingDelete(undefined);
+  };
+
   const nextNumber = Math.max(0, ...takes.map((t) => t.number)) + 1;
   const recorder = useRecorder(tracker, {
     leadIn: settings.leadIn,
@@ -130,6 +167,7 @@ export function Recorder({ tracker, settings }: Props) {
 
   const exportTake = async (take: Take, layout: VideoLayout) => {
     const label = LAYOUT_NAMES[layout];
+    setExportOpenId(undefined);
     setJob({ takeId: take.id, label, progress: 0 });
     try {
       const sound: SoundId = settings.sound || "felt";
@@ -175,20 +213,25 @@ export function Recorder({ tracker, settings }: Props) {
     silent && busy
       ? `No sound from ${settings.audioLabel || "the input"}`
       : state.state === "counting"
-      ? `Count-in ${state.beatsLeft}`
-      : state.state === "recording"
-        ? clock(state.seconds)
-        : state.state === "saving"
-          ? "Saving take"
-          : state.state === "playing"
-          ? `Playing ${clock(state.seconds)}`
-          : note;
+        ? `Count-in ${state.beatsLeft}`
+        : state.state === "recording"
+          ? clock(state.seconds)
+          : state.state === "saving"
+            ? "Saving take"
+            : state.state === "playing"
+              ? `Playing ${clock(state.seconds)}`
+              : note;
+
+  const showMeter = Boolean(settings.audioInput && (busy ? !silent : settings.monitorInput));
 
   return (
     <div className="recorder">
       <span className={`record-status${busy ? " is-live" : ""}${silent && busy ? " is-warning" : ""}`} aria-live="polite">
-        {settings.audioInput && (busy ? !silent : settings.monitorInput) && (
-          <Meter analyser={level} dots={8} label={`${settings.audioLabel} level`} onSignal={() => (heard.current = true)} />
+        {showMeter && (
+          <span className="deck-meter" title={settings.audioLabel || "Audio input"}>
+            <span className="label">In</span>
+            <Meter analyser={level} dots={8} label={`${settings.audioLabel} level`} onSignal={() => (heard.current = true)} />
+          </span>
         )}
         <span className="record-status-text">{status}</span>
       </span>
@@ -206,22 +249,35 @@ export function Recorder({ tracker, settings }: Props) {
         {busy ? "Stop" : "Record"}
       </button>
       <button type="button" className="button takes-button" popoverTarget="takes">
-        Takes <span className="takes-count">{takes.length}</span>
+        Takes <span className="takes-count">{visibleTakes.length}</span>
       </button>
       <div id="takes" popover="auto" className="popover takes" aria-label="Takes">
+        <div className="takes-head">
+          <span className="label">Takes</span>
+          <span className="takes-total">{visibleTakes.length}</span>
+        </div>
         {audioProblem && <p className="takes-warning">{audioProblem}</p>}
-        {takes.length === 0 ? (
+        {pendingDelete && (
+          <div className="takes-undo" role="status">
+            <span>Deleted {pendingDelete.take.name || `Take ${pendingDelete.take.number}`}</span>
+            <button type="button" className="button takes-undo-btn" onClick={undoDelete}>
+              Undo
+            </button>
+          </div>
+        )}
+        {visibleTakes.length === 0 ? (
           <div className="takes-empty" hidden={!!audioProblem}>
             <p className="takes-empty-title">No takes yet</p>
-            <p>Press Record or R to record one.</p>
+            <p>Press Record or R to capture your playing.</p>
           </div>
         ) : (
           <ul className="take-list">
-            {takes.map((take) => {
+            {visibleTakes.map((take) => {
               const playing = state.state === "playing" && state.takeId === take.id;
               const working = job?.takeId === take.id ? job : undefined;
+              const exporting = exportOpenId === take.id;
               return (
-                <li key={take.id} className="take">
+                <li key={take.id} className={`take${playing ? " is-playing" : ""}`}>
                   <div className="take-info">
                     <TakeName
                       take={take}
@@ -230,25 +286,22 @@ export function Recorder({ tracker, settings }: Props) {
                         save(name ? { ...rest, name } : rest);
                       }}
                     />
-                    <span className="take-meta">
-                      {takeMeta(take)}
-                    </span>
+                    <span className="take-meta">{takeMeta(take)}</span>
                   </div>
                   {working ? (
                     <span className="take-job">
-                      {"error" in working ? working.error : `Exporting ${working.label}, ${Math.round(working.progress * 100)}%`}
+                      {"error" in working ? working.error : `Exporting ${working.label} · ${Math.round(working.progress * 100)}%`}
                     </span>
-                  ) : (
-                    <div className="take-actions">
+                  ) : exporting ? (
+                    <div className="take-actions is-export">
                       <button
                         type="button"
                         className="button"
-                        disabled={busy}
-                        onClick={() => (playing ? recorder.stop() : playTake(take))}
+                        onClick={() => {
+                          download(midiBlob(take), `${fileStem(take)}.mid`);
+                          setExportOpenId(undefined);
+                        }}
                       >
-                        {playing ? "Stop" : "Play"}
-                      </button>
-                      <button type="button" className="button" onClick={() => download(midiBlob(take), `${fileStem(take)}.mid`)}>
                         MIDI
                       </button>
                       <button type="button" className="button" disabled={!!job} onClick={() => exportTake(take, "landscape")}>
@@ -259,12 +312,40 @@ export function Recorder({ tracker, settings }: Props) {
                       </button>
                       <button
                         type="button"
-                        className="button delete"
+                        className="icon-button"
+                        aria-label="Cancel export"
+                        onClick={() => setExportOpenId(undefined)}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                        </svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="take-actions">
+                      <button
+                        type="button"
+                        className={`button take-play${playing ? " is-active" : ""}`}
+                        disabled={busy}
+                        onClick={() => (playing ? recorder.stop() : playTake(take))}
+                      >
+                        {playing ? "Stop" : "Play"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={!!job}
+                        onClick={() => setExportOpenId(take.id)}
+                      >
+                        Export
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button delete"
                         aria-label={`Delete take ${take.number}`}
                         onClick={() => {
                           if (playing) recorder.stop();
-                          remove(take.id);
-                          if (take.id === lastId) setLastId(undefined);
+                          requestDelete(take);
                         }}
                       >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -278,7 +359,7 @@ export function Recorder({ tracker, settings }: Props) {
             })}
           </ul>
         )}
-        {!settings.sound && takes.some((t) => !t.audio) && (
+        {!settings.sound && visibleTakes.some((t) => !t.audio) && (
           <p className="takes-note">Takes without recorded sound use the Felt Piano in videos, because Sound is off.</p>
         )}
       </div>

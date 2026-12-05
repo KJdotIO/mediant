@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "5.3.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "@mediant/theory": "workspace:*",
     "mediabunny": "1.65.0",
     "react": "19.3.0",

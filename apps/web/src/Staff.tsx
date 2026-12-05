@@ -16,8 +16,8 @@ import { ottava } from "./logic.ts";
 
 const WIDTH = 300;
 const HEIGHT = 290;
-const INK = { fillStyle: "#9b978f", strokeStyle: "#9b978f" };
-const NOTE = { fillStyle: "#f2efe9", strokeStyle: "#f2efe9" };
+const INK = { fillStyle: "#737373", strokeStyle: "#737373" };
+const NOTE = { fillStyle: "#f5f5f5", strokeStyle: "#f5f5f5" };
 const ROOT = { fillStyle: "#ff8f3f", strokeStyle: "#ff8f3f" };
 const OTTAVA_TEXT = { treble: ["", "8va", "15ma"], bass: ["", "8vb", "15mb"] } as const;
 
@@ -79,7 +79,7 @@ export function renderStaff(context: RenderContext, notes: NoteReading[], rootPc
     if (octaves) {
       const mark = new Annotation(OTTAVA_TEXT[clef][octaves])
         .setVerticalJustification(clef === "treble" ? AnnotationVerticalJustify.TOP : AnnotationVerticalJustify.BOTTOM)
-        .setFont("Archivo Variable", 11, "bold", "italic");
+        .setFont("Plus Jakarta Sans Variable", 11, "bold", "italic");
       chord.addModifier(mark.setStyle(INK), 0);
     }
     return { stave, voice: new Voice({ numBeats: 4, beatValue: 4 }).addTickables([chord]) };

@@ -53,7 +53,7 @@ export function Tempo({ bpm, beats, volume, onBpm }: Props) {
   };
 
   return (
-    <div className="tempo">
+    <div className="tempo" data-running={running}>
       <button
         type="button"
         className="tempo-toggle"
