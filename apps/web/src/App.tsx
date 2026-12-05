@@ -1,11 +1,12 @@
 import { formatSymbol, identify, scaleNotes, type IdentifyOptions, type NoteReading, type Reading } from "@mediant/theory";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { useAudioBlocked } from "./audio/context.ts";
 import { SOUNDS, usePiano, type SoundId, type SoundState } from "./audio/piano.ts";
 import { Circle } from "./Circle.tsx";
 import { ChordLookup, type LookupSelection } from "./ChordLookup.tsx";
-import { Keyboard } from "./Keyboard.tsx";
+import { Keyboard, type KeyboardGuide } from "./Keyboard.tsx";
+import { PracticeView } from "./practice/PracticeView.tsx";
 import {
   HISTORY_SETTLE_MS,
   HOLD_GRACE_MS,
@@ -94,6 +95,8 @@ export function App() {
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookup, setLookup] = useState<LookupSelection | null>(null);
   const [focus, setFocus] = useState(false);
+  const [tab, setTab] = useState<"play" | "practice">("play");
+  const [practiceGuide, setPracticeGuide] = useState<KeyboardGuide | undefined>(undefined);
   const runViewTransition = useCallback((updateFn: () => void) => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const startVT = (document as Document & { startViewTransition?: (cb: () => void) => void }).startViewTransition;
@@ -103,6 +106,18 @@ export function App() {
       updateFn();
     }
   }, []);
+  const switchTab = useCallback(
+    (next: "play" | "practice") => {
+      if (next === tab) return;
+      setTab(next);
+      if (next === "practice") {
+        setFocus(false);
+      } else {
+        setPracticeGuide(undefined);
+      }
+    },
+    [tab],
+  );
   const toggleFocus = useCallback(
     (next: boolean | ((current: boolean) => boolean)) => runViewTransition(() => setFocus(next)),
     [runViewTransition],
@@ -257,7 +272,35 @@ export function App() {
     <div className="shell">
       <div className="app" data-focus={focus}>
         <header className="bar">
-          <span className="wordmark">Mediant</span>
+          <div className="bar-brand">
+            <span className="wordmark">Mediant</span>
+            <nav
+              className="app-tabs"
+              role="tablist"
+              aria-label="Workspace"
+              style={{ "--index": tab === "play" ? 0 : 1 } as CSSProperties}
+            >
+              <span className="app-tabs-thumb" aria-hidden="true" />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "play"}
+                className="app-tab"
+                onClick={() => switchTab("play")}
+              >
+                Play
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "practice"}
+                className="app-tab"
+                onClick={() => switchTab("practice")}
+              >
+                Practice
+              </button>
+            </nav>
+          </div>
           <div className="controls">
             <MenuSelect
               label="Key"
@@ -280,26 +323,30 @@ export function App() {
               volume={settings.clickVolume}
               onBpm={(bpm) => update({ bpm })}
             />
-            <button
-              type="button"
-              className="button chords-button"
-              aria-expanded={lookupOpen}
-              title="Chord lookup (/)"
-              onClick={() => toggleLookup()}
-            >
-              Chords
-            </button>
-            <button
-              type="button"
-              className="button focus-button"
-              aria-label="Focus mode"
-              title="Focus mode (Shift+F)"
-              onClick={() => toggleFocus(true)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" />
-              </svg>
-            </button>
+            {tab === "play" && (
+              <>
+                <button
+                  type="button"
+                  className="button chords-button"
+                  aria-expanded={lookupOpen}
+                  title="Chord lookup (/)"
+                  onClick={() => toggleLookup()}
+                >
+                  Chords
+                </button>
+                <button
+                  type="button"
+                  className="button focus-button"
+                  aria-label="Focus mode"
+                  title="Focus mode (Shift+F)"
+                  onClick={() => toggleFocus(true)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" />
+                  </svg>
+                </button>
+              </>
+            )}
             <button
               type="button"
               ref={settingsButton}
@@ -318,6 +365,15 @@ export function App() {
           </div>
         </header>
 
+        {tab === "practice" ? (
+          <PracticeView
+            playedMidi={harmony}
+            activeKey={key}
+            symbolStyle={settings.symbolStyle}
+            hasSound={settings.sound !== ""}
+            onGuideChange={setPracticeGuide}
+          />
+        ) : (
         <main className="stage">
           <section className="panel hero" aria-label="Circle of fifths">
             {focus && (
@@ -417,6 +473,7 @@ export function App() {
             </section>
           )}
         </main>
+        )}
 
         <footer className="deck panel">
           <Recorder
@@ -456,7 +513,8 @@ export function App() {
             rootPc={rootPc}
             labels={settings.keyLabels}
             middleC={settings.middleC}
-            dim={dim}
+            dim={tab === "practice" ? false : dim}
+            guide={tab === "practice" ? practiceGuide : undefined}
           />
         </footer>
       </div>

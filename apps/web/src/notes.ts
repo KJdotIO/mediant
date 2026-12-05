@@ -246,7 +246,7 @@ export function useComputerKeys(tracker: NoteTracker): number {
       pressed.clear();
     };
     const ignore = (event: KeyboardEvent) =>
-      event.metaKey || event.ctrlKey || event.altKey ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
       (event.target instanceof HTMLElement &&
         event.target.closest("input:not([type=checkbox]):not([type=radio]), select, textarea") !== null);
 
