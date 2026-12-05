@@ -180,6 +180,38 @@ export function richestMoment(take: Pick<Take, "events" | "duration">): number {
   return Math.min(bestT, Math.max(0, take.duration - 0.05));
 }
 
+/**
+ * Extracts a [start, end] time slice of a take for trimmed video or MIDI export.
+ * Notes already sounding at `start` are carried into `t = 0`, and audio offset is shifted by `-start`.
+ */
+export function sliceTake(take: Take, start: number, end: number): Take {
+  const lo = Math.max(0, Math.min(start, take.duration));
+  const hi = Math.max(lo + 0.1, Math.min(end, take.duration));
+  if (lo <= 0.001 && hi >= take.duration - 0.001) return take;
+
+  const cursor = new TakeCursor(take.events);
+  cursor.notesAt(lo);
+  const snap = cursor.tracker.getSnapshot();
+  const heldSet = new Set(snap.held);
+  const events: TakeEvent[] = [];
+  if (snap.pedal) events.push({ t: 0, type: "pedal", down: true });
+  for (const note of snap.notes) {
+    events.push({ t: 0, type: "on", note, velocity: 80 });
+    if (!heldSet.has(note)) events.push({ t: 0, type: "off", note });
+  }
+  for (const event of take.events) {
+    if (event.t > lo && event.t <= hi) {
+      events.push({ ...event, t: Math.max(0, event.t - lo) });
+    }
+  }
+  return {
+    ...take,
+    duration: hi - lo,
+    events,
+    ...(take.audio ? { audio: { ...take.audio, offset: take.audio.offset - lo } } : {}),
+  };
+}
+
 const PPQ = 480;
 
 function variableLength(value: number): number[] {

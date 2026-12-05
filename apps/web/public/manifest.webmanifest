@@ -1,0 +1,23 @@
+{
+  "name": "Mediant",
+  "short_name": "Mediant",
+  "description": "See what you play on a MIDI keyboard: chord names, circle of fifths, grand staff, and 88-key keyboard.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101010",
+  "theme_color": "#101010",
+  "icons": [
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

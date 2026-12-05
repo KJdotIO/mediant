@@ -46,6 +46,7 @@ interface Props {
   update: (patch: Partial<Settings>) => void;
   /** Names of the connected MIDI inputs. */
   midiInputs: string[];
+  onOpenShortcuts: () => void;
 }
 
 export function SettingRow({
@@ -138,7 +139,7 @@ function SettingSlider({
  * Centered tabbed Settings window. Calm, scannable, with inline descriptions
  * and a dedicated Recording & DAW tab instead of a long scrolling drawer.
  */
-export function SettingsPanel({ open, onClose, settings, update, midiInputs }: Props) {
+export function SettingsPanel({ open, onClose, settings, update, midiInputs, onOpenShortcuts }: Props) {
   const [tab, setTab] = useState<TabId>("display");
   const close = useRef<HTMLButtonElement>(null);
 
@@ -191,7 +192,13 @@ export function SettingsPanel({ open, onClose, settings, update, midiInputs }: P
               </button>
             ))}
           </div>
-          <p className="credits">Pianos by Tom Guder (Felt) and Versilian Studios (Upright & Grand).</p>
+          <div className="settings-sidebar-foot">
+            <button type="button" className="settings-shortcuts-btn" onClick={onOpenShortcuts}>
+              <span>Shortcuts</span>
+              <kbd>?</kbd>
+            </button>
+            <p className="credits">Pianos by Tom Guder (Felt) and Versilian Studios (Upright & Grand).</p>
+          </div>
         </nav>
 
         <div className="settings-content">
