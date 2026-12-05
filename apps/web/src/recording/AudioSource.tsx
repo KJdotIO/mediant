@@ -128,7 +128,7 @@ export function AudioSource({ settings, update, active }: Props) {
           </svg>
         </button>
 
-        {guideOpen && (
+        <div className="daw-card-collapse" data-open={guideOpen}>
           <div className="daw-card-body">
             <div className="daw-cmd">
               <code>{BREW_CMD}</code>
@@ -143,7 +143,7 @@ export function AudioSource({ settings, update, active }: Props) {
               <li>Set your DAW output to the Multi-Output Device, choose <strong>BlackHole 2ch</strong> above, and set Mediant Sound to Off.</li>
             </ol>
           </div>
-        )}
+        </div>
       </div>
     </>
   );
