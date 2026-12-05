@@ -5,7 +5,9 @@ import { muteLivePiano } from "../audio/piano.ts";
 import type { NoteTracker } from "../notes.ts";
 import { findLag, onsetTimes } from "./align.ts";
 import { startCapture, type Capture } from "./audioInput.ts";
-import { applyEvent, trimTake, type Take, type TakeAudio, type TakeEvent } from "./take.ts";
+import { applyEvent, TakeCursor, trimTake, type Take, type TakeAudio, type TakeEvent } from "./take.ts";
+
+export type PlaybackRate = 0.5 | 0.75 | 1;
 
 export type RecorderState =
   | { state: "idle" }
@@ -13,7 +15,7 @@ export type RecorderState =
   /** Whole seconds, as the clock shows them. */
   | { state: "recording"; seconds: number }
   | { state: "saving" }
-  | { state: "playing"; takeId: string; seconds: number };
+  | { state: "playing"; takeId: string; position: number; duration: number; paused: boolean; rate: PlaybackRate };
 
 interface Options {
   leadIn: number;
@@ -32,7 +34,7 @@ interface Options {
 
 const now = () => performance.now();
 
-/** Whether two states show the same thing, so the clock only redraws when a second passes. */
+/** Whether two states show the same thing, so the UI only redraws when something visible changes. */
 function sameState(a: RecorderState, b: RecorderState): boolean {
   const from: Record<string, unknown> = a;
   return Object.entries(b).every(([key, value]) => from[key] === value);
@@ -58,17 +60,43 @@ async function alignAudio(blob: Blob, events: TakeEvent[], audioStart: number, s
   return { offset: audioStart - (found?.lag ?? 0) - shift, aligned: !!found, source };
 }
 
+/** Silently sets the live tracker to the exact sounding state of `take` at timestamp `t` (seconds). */
+function syncTrackerAt(tracker: NoteTracker, take: Take, t: number, muteAfter: boolean): number {
+  const cursor = new TakeCursor(take.events);
+  cursor.notesAt(t);
+  const snap = cursor.tracker.getSnapshot();
+  muteLivePiano(true);
+  tracker.clear();
+  if (snap.pedal) tracker.setPedal(true);
+  const heldSet = new Set(snap.held);
+  for (const n of snap.notes) {
+    tracker.noteOn(n, 80);
+    if (!heldSet.has(n)) tracker.noteOff(n);
+  }
+  muteLivePiano(muteAfter);
+  let nextIndex = 0;
+  while (nextIndex < take.events.length && take.events[nextIndex]!.t <= t) nextIndex++;
+  return nextIndex;
+}
+
+interface PlaybackController {
+  pause: () => void;
+  resume: () => void;
+  seek: (t: number) => void;
+  setRate: (rate: PlaybackRate) => void;
+  stop: () => void;
+}
+
 /**
- * Records what you play into a take. With the metronome running, it restarts the click, counts
- * in one bar and keeps the take on the bar lines. With an audio input chosen, it records that
- * sound too. It also plays takes back through the tracker, so the whole app performs them.
+ * Records what you play into a take, and plays takes back through the tracker with
+ * pause, scrubbing (live visual sync while paused), and speed control (0.5x, 0.75x, 1x).
  */
 export function useRecorder(tracker: NoteTracker, options: Options) {
   const [state, setState] = useState<RecorderState>({ state: "idle" });
   const [inputAnalyser, setInputAnalyser] = useState<AnalyserNode>();
   const latest = useRef(options);
   latest.current = options;
-  const session = useRef<{ stop: () => Promise<void> | void } | undefined>(undefined);
+  const session = useRef<{ stop: () => Promise<void> | void; playback?: PlaybackController } | undefined>(undefined);
   const show = useCallback((next: RecorderState) => setState((current) => (sameState(current, next) ? current : next)), []);
 
   const end = useCallback(async () => {
@@ -148,40 +176,146 @@ export function useRecorder(tracker: NoteTracker, options: Options) {
     (take: Take, sound?: AudioBuffer) => {
       void session.current?.stop();
       tracker.clear();
-      const ctx = audioContext();
-      let source: AudioBufferSourceNode | undefined;
-      muteLivePiano(!!sound);
-      if (sound && take.audio) {
-        source = ctx.createBufferSource();
-        source.buffer = sound;
-        source.connect(ctx.destination);
-        const start = ctx.currentTime + 0.05;
-        source.start(start + Math.max(0, take.audio.offset), Math.max(0, -take.audio.offset));
-      }
-      const start = now() + (source ? 50 : 0);
+
+      let paused = false;
+      let rate: PlaybackRate = 1;
+      let basePos = 0;
+      let startedAt = now();
       let index = 0;
-      let timer: ReturnType<typeof setTimeout>;
-      const tick = () => {
-        const t = (now() - start) / 1000;
-        while (index < take.events.length && take.events[index]!.t <= t) applyEvent(tracker, take.events[index++]!);
-        if (t >= take.duration) return void end();
-        show({ state: "playing", takeId: take.id, seconds: Math.max(0, Math.floor(t)) });
-        timer = setTimeout(tick, 4);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let source: AudioBufferSourceNode | undefined;
+      let stopped = false;
+
+      const currentPos = () => {
+        if (paused) return basePos;
+        return Math.min(take.duration, basePos + ((now() - startedAt) / 1000) * rate);
       };
-      session.current = {
-        stop: () => {
+
+      const stopAudio = () => {
+        if (!source) return;
+        try {
+          source.stop();
+        } catch {
+          /* already ended */
+        }
+        source = undefined;
+      };
+
+      const startAudioFrom = (pos: number) => {
+        stopAudio();
+        if (!sound || !take.audio) return;
+        const ctx = audioContext();
+        const audioOffset = pos - take.audio.offset;
+        if (audioOffset >= sound.duration) return;
+        const node = ctx.createBufferSource();
+        node.buffer = sound;
+        node.playbackRate.value = rate;
+        node.connect(ctx.destination);
+        const lead = 0.04;
+        if (audioOffset >= 0) {
+          node.start(ctx.currentTime + lead, audioOffset);
+        } else {
+          node.start(ctx.currentTime + lead + -audioOffset / rate, 0);
+        }
+        source = node;
+      };
+
+      const emit = (pos: number) => {
+        show({
+          state: "playing",
+          takeId: take.id,
+          position: Math.round(pos * 20) / 20,
+          duration: take.duration,
+          paused,
+          rate,
+        });
+      };
+
+      const tick = () => {
+        if (stopped || paused) return;
+        const t = currentPos();
+        while (index < take.events.length && take.events[index]!.t <= t) {
+          applyEvent(tracker, take.events[index++]!);
+        }
+        if (t >= take.duration) {
+          paused = true;
+          basePos = take.duration;
+          stopAudio();
+          tracker.clear();
+          emit(take.duration);
+          return;
+        }
+        emit(t);
+        timer = setTimeout(tick, 16);
+      };
+
+      const startFrom = (pos: number) => {
+        clearTimeout(timer);
+        basePos = Math.max(0, Math.min(take.duration, pos));
+        paused = false;
+        index = syncTrackerAt(tracker, take, basePos, !!sound);
+        startAudioFrom(basePos);
+        startedAt = now() + (source ? 40 : 0);
+        emit(basePos);
+        timer = setTimeout(tick, 16);
+      };
+
+      const controller: PlaybackController = {
+        pause: () => {
+          if (stopped || paused) return;
+          basePos = currentPos();
+          paused = true;
           clearTimeout(timer);
-          source?.stop();
+          stopAudio();
+          emit(basePos);
+        },
+        resume: () => {
+          if (stopped || !paused) return;
+          startFrom(basePos >= take.duration - 0.05 ? 0 : basePos);
+        },
+        seek: (target: number) => {
+          if (stopped) return;
+          const clamped = Math.max(0, Math.min(take.duration, target));
+          if (paused) {
+            basePos = clamped;
+            index = syncTrackerAt(tracker, take, basePos, !!sound);
+            emit(basePos);
+          } else {
+            startFrom(clamped);
+          }
+        },
+        setRate: (nextRate: PlaybackRate) => {
+          if (stopped || nextRate === rate) return;
+          const pos = currentPos();
+          rate = nextRate;
+          if (paused) {
+            basePos = pos;
+            emit(basePos);
+          } else {
+            startFrom(pos);
+          }
+        },
+        stop: () => {
+          stopped = true;
+          clearTimeout(timer);
+          stopAudio();
           tracker.clear();
           muteLivePiano(false);
         },
       };
-      tick();
+
+      session.current = { stop: controller.stop, playback: controller };
+      startFrom(0);
     },
-    [tracker, end, show],
+    [tracker, show],
   );
+
+  const pause = useCallback(() => session.current?.playback?.pause(), []);
+  const resume = useCallback(() => session.current?.playback?.resume(), []);
+  const seek = useCallback((t: number) => session.current?.playback?.seek(t), []);
+  const setRate = useCallback((r: PlaybackRate) => session.current?.playback?.setRate(r), []);
 
   useEffect(() => () => void session.current?.stop(), []);
 
-  return { state, record, stop: end, play, inputAnalyser };
+  return { state, record, stop: end, play, pause, resume, seek, setRate, inputAnalyser };
 }
