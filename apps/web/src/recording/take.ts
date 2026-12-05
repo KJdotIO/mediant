@@ -164,6 +164,22 @@ export function chordChanges(events: readonly TakeEvent[]): number {
   return count;
 }
 
+/** Picks a timestamp where the take has its richest chord, for video preview thumbnails. */
+export function richestMoment(take: Pick<Take, "events" | "duration">): number {
+  const tracker = new NoteTracker();
+  let bestT = Math.min(take.duration * 0.25, 1);
+  let bestCount = 0;
+  for (const event of take.events) {
+    applyEvent(tracker, event, event.t * 1000);
+    const count = tracker.getSnapshot().harmony.length;
+    if (count > bestCount && count <= 8) {
+      bestCount = count;
+      bestT = event.t + 0.05;
+    }
+  }
+  return Math.min(bestT, Math.max(0, take.duration - 0.05));
+}
+
 const PPQ = 480;
 
 function variableLength(value: number): number[] {

@@ -351,33 +351,36 @@ export function App() {
         </main>
 
         <footer className="deck panel">
-          <div className="deck-row">
-            <div className="deck-group">
-              <span className={`status${status.on ? " is-on" : ""}`}>
-                <span className="dot" aria-hidden="true" />
-                <span className="status-text">{status.text}</span>
-              </span>
-              <span className={`pedal${pedal ? " is-on" : ""}`}>
-                <span className="dot" aria-hidden="true" />
-                <span className="label">Sustain</span>
-              </span>
-              {soundMessage ? (
-                <span className="hint is-notice">{soundMessage}</span>
-              ) : (
-                !status.on && (
-                  <span className="hint">
-                    Keys A–K play from C{octaveOf(octave, settings.middleC)} · Z/X shift octave
-                  </span>
-                )
-              )}
-            </div>
-            <div className="deck-group">
-              <Recorder tracker={tracker} settings={settings} />
+          <Recorder
+            tracker={tracker}
+            settings={settings}
+            statusSlot={
+              <>
+                <span className={`status${status.on ? " is-on" : ""}`}>
+                  <span className="dot" aria-hidden="true" />
+                  <span className="status-text">{status.text}</span>
+                </span>
+                <span className={`pedal${pedal ? " is-on" : ""}`}>
+                  <span className="dot" aria-hidden="true" />
+                  <span className="label">Sustain</span>
+                </span>
+                {soundMessage ? (
+                  <span className="hint is-notice">{soundMessage}</span>
+                ) : (
+                  !status.on && (
+                    <span className="hint">
+                      Keys A–K play from C{octaveOf(octave, settings.middleC)} · Z/X shift octave
+                    </span>
+                  )
+                )}
+              </>
+            }
+            trailingSlot={
               <button type="button" className="button" onClick={() => tracker.clear()} title="Clear notes (Esc)">
                 Clear
               </button>
-            </div>
-          </div>
+            }
+          />
           <Keyboard
             notes={readingNotes}
             pressed={pressed}

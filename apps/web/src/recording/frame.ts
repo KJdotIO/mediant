@@ -112,6 +112,36 @@ export interface FrameOptions {
   mark: boolean;
   keyLabels: "intervals" | "notes";
   symbolStyle?: SymbolStyle;
+  showStaff?: boolean;
+  showKeys?: boolean;
+}
+
+/** Computes a balanced layout when Staff or Keyboard are toggled off for export. */
+function resolvedLayout(layout: VideoLayout, showStaff: boolean, showKeys: boolean): LayoutSpec {
+  const base = LAYOUTS[layout];
+  if (showStaff && showKeys) return base;
+  if (layout === "landscape") {
+    const circleY = showKeys ? 460 : 540;
+    const circleX = showStaff ? base.circle.cx : 960;
+    const circleR = showStaff ? (showKeys ? base.circle.r : 320) : showKeys ? 315 : 370;
+    const staffY = showKeys ? base.staff.y : 190;
+    const staffH = showKeys ? base.staff.h : 720;
+    return {
+      ...base,
+      circle: { cx: circleX, cy: circleY, r: circleR },
+      staff: { ...base.staff, y: staffY, h: staffH },
+    };
+  }
+  // portrait (1080 x 1920)
+  const circleY = showStaff ? (showKeys ? base.circle.cy : 740) : showKeys ? 880 : 980;
+  const circleR = showStaff ? base.circle.r : showKeys ? 385 : 410;
+  const staffY = showKeys ? base.staff.y : 1240;
+  const staffH = showKeys ? base.staff.h : 520;
+  return {
+    ...base,
+    circle: { cx: base.circle.cx, cy: circleY, r: circleR },
+    staff: { ...base.staff, y: staffY, h: staffH },
+  };
 }
 
 /** Draws video frames for a take, one moment at a time, in time order. */
@@ -134,7 +164,7 @@ export class FrameRenderer {
     private readonly take: Take,
     private readonly options: FrameOptions,
   ) {
-    this.spec = LAYOUTS[layout];
+    this.spec = resolvedLayout(layout, options.showStaff !== false, options.showKeys !== false);
     this.cursor = new TakeCursor(take.events);
     const key = parseKey(take.key);
     this.identifyOptions = key ? { key } : {};
@@ -173,16 +203,18 @@ export class FrameRenderer {
     const roman = reading?.kind === "chord" && reading.roman ? formatSymbol(reading.roman) : "";
 
     const { ctx, spec } = this;
+    const showStaff = this.options.showStaff !== false;
+    const showKeys = this.options.showKeys !== false;
     ctx.globalAlpha = 1;
     ctx.fillStyle = COLOURS.bg;
     ctx.fillRect(0, 0, spec.width, spec.height);
     this.drawMark();
     ctx.globalAlpha = dim ? DIM : 1;
     this.drawCircle(readingNotes, rootPc, readingTitle(reading, style), roman);
-    this.drawStaff(readingNotes, rootPc);
-    this.drawKeys(readingNotes, rootPc, pressed, ringing);
+    if (showStaff) this.drawStaff(readingNotes, rootPc);
+    if (showKeys) this.drawKeys(readingNotes, rootPc, pressed, ringing);
     ctx.globalAlpha = 1;
-    this.drawDetails();
+    if (showStaff) this.drawDetails();
   }
 
   private text(
