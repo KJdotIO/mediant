@@ -1,6 +1,7 @@
 import { formatSymbol, identify, scaleNotes, type IdentifyOptions, type NoteReading, type Reading } from "@mediant/theory";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
+import { trackEvent } from "./analytics.ts";
 import { useAudioBlocked } from "./audio/context.ts";
 import { SOUNDS, usePiano, type SoundId, type SoundState } from "./audio/piano.ts";
 import { Circle } from "./Circle.tsx";
@@ -109,6 +110,7 @@ export function App() {
   const switchTab = useCallback(
     (next: "play" | "practice") => {
       if (next === tab) return;
+      trackEvent("tab_switch", { tab: next });
       setTab(next);
       if (next === "practice") {
         setFocus(false);
@@ -122,12 +124,21 @@ export function App() {
     (next: boolean | ((current: boolean) => boolean)) => runViewTransition(() => setFocus(next)),
     [runViewTransition],
   );
+  const midiTrackedRef = useRef(false);
+  useEffect(() => {
+    if (midi.state === "ready" && midi.inputs.length > 0 && !midiTrackedRef.current) {
+      midiTrackedRef.current = true;
+      trackEvent("midi_connected");
+    }
+  }, [midi]);
+
   const toggleLookup = useCallback(
     (next?: boolean) =>
       runViewTransition(() => {
         setLookupOpen((open) => {
           const target = next ?? !open;
           if (!target) setLookup(null);
+          else trackEvent("chord_lookup_open");
           return target;
         });
       }),
